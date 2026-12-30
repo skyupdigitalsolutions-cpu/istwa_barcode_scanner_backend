@@ -1,0 +1,37 @@
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { AppError } from '../utils/AppError.js';
+
+const MINUTE = 60 * 1000;
+
+const createLimit = (options) => rateLimit({
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: (req, res, next) => {
+    next(new AppError(429, 'TOO_MANY_REQUESTS', 'Too many tries. Please wait and try again.'));
+  },
+  ...options,
+});
+
+const isImage = (req) => req.method === 'GET' && /^\/(barcodes|photos)\//.test(req.path);
+const loginName = (req) => String(req.body?.login ?? '').trim().toLowerCase().slice(0, 100);
+
+export const createLimits = () => ({
+  // Printing many stickers loads one barcode image for each saree, so images have a higher limit.
+  api: createLimit({ windowMs: MINUTE, limit: 300, skip: isImage }),
+  images: createLimit({ windowMs: MINUTE, limit: 5000, skip: (req) => !isImage(req) }),
+  password: createLimit({ windowMs: 15 * MINUTE, limit: 10,
+    keyGenerator: (req) => String(req.user.id) }),
+  // Wrong security codes: per phone, and all phones together.
+  join: [
+    createLimit({ windowMs: 15 * MINUTE, limit: 8, skipSuccessfulRequests: true }),
+    createLimit({ windowMs: 15 * MINUTE, limit: 40, skipSuccessfulRequests: true, keyGenerator: () => 'all' }),
+  ],
+  // Failed logins only: per account from one address, per address, and per account.
+  login: [
+    createLimit({ windowMs: 15 * MINUTE, limit: 5, skipSuccessfulRequests: true,
+      keyGenerator: (req) => `${ipKeyGenerator(req.ip)}|${loginName(req)}` }),
+    createLimit({ windowMs: 15 * MINUTE, limit: 20, skipSuccessfulRequests: true }),
+    createLimit({ windowMs: 60 * MINUTE, limit: 30, skipSuccessfulRequests: true,
+      keyGenerator: loginName }),
+  ],
+});

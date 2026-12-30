@@ -1,0 +1,28 @@
+import express, { Router } from 'express';
+import { notFound } from '../middleware/errorHandler.js';
+import { authRoutes } from './auth.routes.js';
+import { barcodeRoutes } from './barcode.routes.js';
+import { healthRoutes } from './health.routes.js';
+import { invoiceRoutes } from './invoice.routes.js';
+import { phoneRoutes, scannerRoutes } from './phoneScanner.routes.js';
+import { sareeRoutes } from './saree.routes.js';
+import { settingsRoutes } from './settings.routes.js';
+import { userRoutes } from './user.routes.js';
+
+export function createRoutes({ controllers, requireAuth, photoDir, db }, limits) {
+  const router = Router();
+  const photos = express.static(photoDir, { index: false, redirect: false, maxAge: '30d', immutable: true });
+
+  router.use('/health', healthRoutes(db));
+  router.use('/auth', authRoutes({ controller: controllers.auth, requireAuth, limits }));
+  router.use('/sarees', sareeRoutes({ controller: controllers.saree, requireAuth }));
+  router.use('/barcodes', barcodeRoutes({ controller: controllers.barcode, requireAuth }));
+  router.use('/invoices', invoiceRoutes({ controller: controllers.invoice, requireAuth }));
+  router.use('/settings', settingsRoutes({ controller: controllers.settings, requireAuth }));
+  router.use('/scanner', scannerRoutes({ controller: controllers.phoneScanner, requireAuth }));
+  router.use('/phone', phoneRoutes({ controller: controllers.phoneScanner, limits }));
+  router.use('/users', userRoutes({ controller: controllers.user, requireAuth }));
+  router.use('/photos', requireAuth, photos);
+  router.use(notFound);
+  return router;
+}
