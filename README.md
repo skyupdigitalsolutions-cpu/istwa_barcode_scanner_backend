@@ -97,6 +97,6 @@ tests/
 - A sale that is not fully paid has the status `pending` and a number like `SALE-00001`. Its sarees are already out of stock.
   The last payment gives it the invoice number (`src/services/invoice.service.js`).
 - A purchase adds its pieces to the stock. Importing the same file twice does not add them twice.
-- Margins by purchase price are in Settings and worked out in `src/shared/pricing/sellingPrice.js`.
+- The selling price is never typed. It is the purchase price plus the margin from Settings, worked out in `src/shared/pricing/sellingPrice.js`.
 - Notes are encrypted with AES-256-GCM. The key is locked with the security code through Argon2id
   (`src/utils/lockBox.js`). The code is never saved, so a forgotten code cannot be reset.

@@ -1,21 +1,36 @@
+import { sellingPriceFor } from '#shared';
 import { AppError } from '../utils/AppError.js';
 import { rowRef } from '../utils/rowRef.js';
 
 const REF_KEYS = ['date', 'code', 'qty', 'price', 'supplier', 'invoice_no', 'note'];
 
-export function purchaseService({ runInTransaction, sarees, purchases, logger }) {
-  const create = ({ code, ...input }, user, ref) => runInTransaction(async (session) => {
+export function purchaseService({ runInTransaction, sarees, purchases, settings, logger }) {
+  // A new purchase price gives a new selling price. It stays as it is without a margin, or if it would be above the MRP.
+  function newPrices(saree, cost, rules) {
+    if (cost === undefined || cost === saree.purchase_price) return {};
+    const price = sellingPriceFor(cost, rules);
+    const isUsable = price !== null && price !== saree.price && (!saree.mrp || price <= saree.mrp);
+    return { purchase_price: cost, ...(isUsable && { price }) };
+  }
+
+  const create = async (input, user, ref) => {
+    const { margin_rules: rules } = await settings.get();
+    return runInTransaction((session) => save(input, user, ref, rules, session));
+  };
+
+  async function save({ code, ...input }, user, ref, rules, session) {
     const saree = await sarees.findByCode(code, session);
     if (!saree) {
       const message = `No saree has the code ${code}`;
       throw new AppError(422, 'VALIDATION_FAILED', message, [{ field: 'code', message }]);
     }
+    const prices = newPrices(saree, input.price, rules);
     const purchase = await purchases.insert({ ...input, saree_id: saree._id, barcode: saree.barcode, name: saree.name,
-      ...(ref && { ref }), created_by: user.id, created_by_name: user.name, created_at: new Date() }, session);
+      ...(prices.price && { old_selling_price: saree.price, new_selling_price: prices.price }), ...(ref && { ref }), created_by: user.id, created_by_name: user.name, created_at: new Date() }, session);
     await sarees.changeStock(saree._id, input.qty, session);
-    if (input.price !== undefined) await sarees.setPurchasePrice(saree._id, input.price, session);
+    if (prices.purchase_price !== undefined) await sarees.setPrices(saree._id, prices, session);
     return purchase;
-  });
+  }
 
   async function importOne(row, user) {
     const ref = rowRef(row, REF_KEYS);

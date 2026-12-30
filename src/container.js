@@ -65,7 +65,7 @@ export function createContainer({ client, db, hasTransactions, config, logger })
       invoice: invoiceController({ invoiceService }),
       notebook: notebookController({ notebookService: notebookService({ notebooks: notebookRepository(db), logger }) }),
       phoneScanner: phoneScannerController({ phoneScanner, barcodeService }),
-      purchase: purchaseController({ purchaseService: purchaseService({ runInTransaction, sarees, purchases: purchaseRepository(db), logger }) }),
+      purchase: purchaseController({ purchaseService: purchaseService({ runInTransaction, sarees, purchases: purchaseRepository(db), settings: settingsService, logger }) }),
       report: reportController({ reportService: reportService({ reports: reportRepository(db), settings: settingsService }) }),
       saree: sareeController({ sareeService }),
       settings: settingsController({ settingsService }),

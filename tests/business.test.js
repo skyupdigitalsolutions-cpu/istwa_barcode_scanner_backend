@@ -79,8 +79,13 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     expect(await send()).toEqual(['added', 'added', 'problem']);
     expect(await send()).toEqual(['existing', 'existing', 'problem']);
     expect(await stock()).toBe(before + 10);
-    expect((await staff.get(`/sarees/${saree._id}`)).body.purchase_price).toBe(61700);
+    expect((await staff.get(`/sarees/${saree._id}`)).body).toMatchObject({ purchase_price: 61700, price: 61700 });
     expect((await staff.post('/purchases').send({ ...row, code: 'NOPE' })).body.fields[0].field).toBe('code');
+    const again = (await staff.post('/purchases').send({ ...row, qty: 1, price: 250000 })).body;
+    expect(again).toMatchObject({ old_selling_price: 61700, new_selling_price: 250000 });
+    expect((await staff.post('/purchases').send({ ...row, qty: 1, price: 250000 })).body.new_selling_price).toBeUndefined();
+    await server.db.collection('purchases').deleteMany({ qty: 1 });
+    await staff.post(`/sarees/${saree._id}/stock`).send({ change: -2 });
     const { rows: [purchase] } = (await staff.get('/purchases?search=SS/18')).body;
     expect((await staff.delete(`/purchases/${purchase._id}`)).status).toBe(403);
     expect((await owner.delete(`/purchases/${purchase._id}`)).status).toBe(204);
@@ -165,7 +170,7 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
   });
 
   test('purchase price is optional and is kept private from bills', async () => {
-    await staff.put(`/sarees/${saree._id}`).send(silkEdit({ purchase_price: 61700 }));
+    await staff.put(`/sarees/${saree._id}`).send(silkEdit());
     const { body } = await staff.post('/invoices').send(sale(saree.barcode));
     expect(JSON.stringify(body)).not.toMatch(/purchase_price/);
   });
@@ -192,6 +197,33 @@ test('emptied fields are cleared', async () => {
   expect((await owner.put('/settings').send({ ...shop, phone: '' })).body.phone).toBeNull();
   const { body } = await owner.post('/sarees').send({ ...silk, mrp: 300000, colour: 'Red' });
   expect((await owner.put(`/sarees/${body._id}`).send(silkEdit({ sku: '', colour: '' }))).body).toMatchObject({ mrp: null, colour: null, sku: null });
+  await server.stop();
+}, 60000);
+
+test('the selling price comes only from the purchase price and the margin', async () => {
+  const server = await startServer();
+  await server.addUser('owner@shop.test', 'owner');
+  const owner = await server.signIn('owner@shop.test');
+  const margins = (value) => owner.put('/settings').send({ ...shop, margin_rules: [{ from: 0, to: 300000, type: 'percent', value }] });
+  await margins(4000);
+  const send = (extra) => owner.post('/sarees').send({ ...silk, sku: '', ...extra });
+  expect((await send({ price: 1 })).status).toBe(422);
+  expect((await send({ purchase_price: '' })).body.fields[0].field).toBe('purchase_price');
+  expect((await send({ purchase_price: 400000 })).body.message).toBe('No margin is set for ₹4,000.00. Add it in Settings first');
+  expect((await send({ mrp: 300000 })).body.fields[0]).toEqual({ field: 'mrp', message: 'MRP is below the selling price of ₹3,500.00' });
+  const { body } = await send();
+  expect(body.price).toBe(350000);
+
+  await margins(5000);
+  const edit = async (extra) => (await owner.put(`/sarees/${body._id}`).send(silkEdit({ sku: '', ...extra }))).body;
+  expect((await edit({ colour: 'Red' })).price).toBe(350000);
+  expect((await edit({ purchase_price: 200000 })).price).toBe(300000);
+  expect((await edit({ purchase_price: undefined })).fields[0].field).toBe('purchase_price');
+
+  await server.db.collection('sarees').insertOne({ barcode: '1000000009', name: 'Old', price: 99900, hsn: '5007', gst_bp: 500, active: true, created_at: new Date() });
+  const old = (await owner.get('/sarees/barcode/1000000009')).body;
+  const changed = await owner.put(`/sarees/${old._id}`).send(silkEdit({ sku: '', purchase_price: undefined }));
+  expect(changed.body.price).toBe(99900);
   await server.stop();
 }, 60000);
 

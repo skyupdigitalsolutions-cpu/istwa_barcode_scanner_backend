@@ -95,7 +95,7 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     await server.db.collection('invoices').updateOne({ _id: new ObjectId(old._id) }, { $set: { 'lines.0.barcode': 'IST-CRE-001' } });
     await server.container().renewOldBarcodes();
     expect((await owner.get('/sarees/barcode/IST-CRE-001')).body).toMatchObject({ _id: saree._id, barcode: 'IST/CRE/001' });
-    await owner.put(`/sarees/${saree._id}`).send(silkEdit({ sku: '', price: 300000 }));
+    await owner.put(`/sarees/${saree._id}`).send(silkEdit({ sku: '', purchase_price: 300000 }));
     expect((await bill('IST-CRE-001', 2, { replaces: old._id })).body.totals.total).toBe(500000);
     expect(await stockOf(saree)).toBe(3);
   });

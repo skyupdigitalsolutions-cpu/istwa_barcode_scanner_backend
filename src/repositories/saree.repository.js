@@ -34,7 +34,7 @@ export function sareeRepository(db) {
     replaceDashes: () => collection.updateMany({ barcode: /-/ },
       [{ $set: { barcode: { $replaceAll: { input: '$barcode', find: '-', replacement: '/' } } } }]),
     findByCode: (code, session) => collection.findOne({ $or: [{ barcode: withSlashes(code) }, { old_barcode: code }, { sku: code }] }, { session }),
-    setPurchasePrice: (id, price, session) => collection.updateOne({ _id: new ObjectId(id) }, { $set: { purchase_price: price } }, { session }),
+    setPrices: (id, prices, session) => collection.updateOne({ _id: new ObjectId(id) }, { $set: prices }, { session }),
     findWithOldBarcode: () => collection.find({ barcode: /^\d{10}$/, fabric: { $type: 'string' } }).sort({ created_at: 1 }).toArray(),
     replaceBarcode: (saree, barcode, session) => collection.findOneAndUpdate({ _id: saree._id, barcode: saree.barcode },
       { $set: { barcode, old_barcode: saree.barcode } }, { returnDocument: 'after', session }),

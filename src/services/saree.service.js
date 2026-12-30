@@ -1,4 +1,4 @@
-import { BARCODE_PREFIX, fabricCode, isOldBarcode } from '#shared';
+import { BARCODE_PREFIX, fabricCode, formatRupees, isOldBarcode, sellingPriceFor } from '#shared';
 import { AppError } from '../utils/AppError.js';
 import { assertForSale } from '../utils/assertForSale.js';
 import { duplicateError } from '../utils/duplicateError.js';
@@ -6,11 +6,12 @@ import { emptyAsNull } from '../utils/emptyAsNull.js';
 import { rowRef } from '../utils/rowRef.js';
 
 const OPTIONAL = ['sku', 'mrp', 'colour', 'purchase_price'];
+const fieldError = (field, message) => new AppError(422, 'VALIDATION_FAILED', message, [{ field, message }]);
 
 const notFound = () => new AppError(404, 'NOT_FOUND',
   'This saree was not found. It may have been changed; refresh the list.');
 
-const REF_KEYS = ['name', 'sku', 'price', 'mrp', 'hsn', 'gst_bp', 'fabric', 'colour'];
+const REF_KEYS = ['name', 'sku', 'purchase_price', 'mrp', 'hsn', 'gst_bp', 'fabric', 'colour'];
 
 export function sareeService({ runInTransaction, sarees, counters, settings, photos, logger }) {
   async function nextBarcode(fabric, session) {
@@ -22,11 +23,22 @@ export function sareeService({ runInTransaction, sarees, counters, settings, pho
   const renewBarcode = (saree) => runInTransaction(async (session) =>
     await sarees.replaceBarcode(saree, await nextBarcode(saree.fabric, session), session) ?? saree);
 
+  // Purchase price plus margin. While the purchase price stays the same, the selling price stays too,
+  // so a new margin does not change sarees whose stickers are already printed.
+  async function sellingPrice({ purchase_price: cost, mrp }, before) {
+    if (before && (cost ?? null) === (before.purchase_price ?? null)) return before.price;
+    if (cost === undefined) throw fieldError('purchase_price', 'Purchase price is required');
+    const { margin_rules: rules } = await settings.get();
+    const price = sellingPriceFor(cost, rules);
+    if (price === null) throw fieldError('purchase_price', `No margin is set for ${formatRupees(cost)}. Add it in Settings first`);
+    if (mrp !== undefined && price > mrp) throw fieldError('mrp', `MRP is below the selling price of ${formatRupees(price)}`);
+    return price;
+  }
+
   async function checkGstRate(rate) {
     const { gst_rates: rates } = await settings.get();
     if (rates.includes(rate)) return;
-    const message = 'Choose a GST rate from the list in Settings';
-    throw new AppError(422, 'VALIDATION_FAILED', message, [{ field: 'gst_bp', message }]);
+    throw fieldError('gst_bp', 'Choose a GST rate from the list in Settings');
   }
 
   async function change(id, values) {
@@ -37,9 +49,10 @@ export function sareeService({ runInTransaction, sarees, counters, settings, pho
 
   async function create(input, user, extra = {}) {
     await checkGstRate(input.gst_bp);
+    const price = await sellingPrice(input);
     return runInTransaction(async (session) => {
       const now = new Date();
-      return sarees.insert({ barcode: await nextBarcode(input.fabric, session), ...emptyAsNull(OPTIONAL, input), ...extra,
+      return sarees.insert({ barcode: await nextBarcode(input.fabric, session), ...emptyAsNull(OPTIONAL, input), price, ...extra,
         photo_key: null, active: true, created_by: user.id, created_at: now, updated_at: now }, session);
     });
   }
@@ -84,7 +97,8 @@ export function sareeService({ runInTransaction, sarees, counters, settings, pho
 
     async update(id, input) {
       await checkGstRate(input.gst_bp);
-      const saree = await change(id, emptyAsNull(OPTIONAL, input));
+      const price = await sellingPrice(input, await this.get(id));
+      const saree = await change(id, { ...emptyAsNull(OPTIONAL, input), price });
       return isOldBarcode(saree.barcode) ? renewBarcode(saree) : saree;
     },
 

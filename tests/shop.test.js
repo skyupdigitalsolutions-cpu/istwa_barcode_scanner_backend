@@ -74,7 +74,7 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     expect(status).toBe(201);
     expect(body.invoice_no).toMatch(/^IST\/\d\d-\d\d\/00001$/);
     expect(body.totals).toMatchObject({ taxable: 238096, cgst: 5952, sgst: 5952, igst: 0, total: 250000 });
-    await staff.put(`/sarees/${sareeId}`).send(silkEdit({ price: 300000 }));
+    await staff.put(`/sarees/${sareeId}`).send(silkEdit({ purchase_price: 300000 }));
     expect((await staff.get(`/invoices/${body._id}`)).body.lines[0].price).toBe(250000);
     expect((await staff.post('/invoices').send(sale(barcode))).body.code).toBe('PRICE_CHANGED');
     await staff.put(`/sarees/${sareeId}`).send(silkEdit());
@@ -135,7 +135,7 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
 
   test('a corrected bill gets a new number, keeps old prices and cancels the old bill', async () => {
     const old = (await staff.post('/invoices').send(sale(barcode))).body;
-    await staff.put(`/sarees/${sareeId}`).send(silkEdit({ price: 300000 }));
+    await staff.put(`/sarees/${sareeId}`).send(silkEdit({ purchase_price: 300000 }));
     await staff.patch(`/sarees/${sareeId}/active`).send({ active: false });
     const request = sale(barcode, { replaces: old._id, items: [{ barcode, qty: 2, discount: 0 }], expected_total: 500000 });
     expect((await staff.post('/invoices').send(request)).status).toBe(403);
