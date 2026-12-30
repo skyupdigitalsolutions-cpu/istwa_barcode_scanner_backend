@@ -1,4 +1,5 @@
 import { DEFAULT_SETTINGS } from '#shared';
+import { emptyAsNull } from '../utils/emptyAsNull.js';
 
 export function settingsService({ settings, photos, logger }) {
   const get = async (session) => {
@@ -9,7 +10,7 @@ export function settingsService({ settings, photos, logger }) {
   return {
     get,
     async save(input, user) {
-      await settings.save({ phone: null, ...input });
+      await settings.save(emptyAsNull(['phone', 'low_stock_limit'], input));
       logger.info({ event: 'settings_changed', user_id: String(user.id) }, 'Settings changed');
       return get();
     },

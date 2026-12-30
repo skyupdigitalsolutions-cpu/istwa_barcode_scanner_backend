@@ -1,4 +1,4 @@
-import { calculateInvoice, customerSchemaFor, formatRupees, LARGE_INVOICE, OWNER } from '#shared';
+import { billName, calculateInvoice, customerSchemaFor, formatRupees, LARGE_INVOICE, OWNER, sumPayments, withSlashes } from '#shared';
 import { AppError } from '../utils/AppError.js';
 import { assertForSale } from '../utils/assertForSale.js';
 import { financialYear } from '../utils/financialYear.js';
@@ -8,7 +8,7 @@ const describe = (items) => JSON.stringify(items.map((i) => [i.barcode, i.qty, i
 function checkRepeat(existing, input) {
   if (describe(existing.lines) === describe(input.items)) return existing;
   throw new AppError(409, 'REQUEST_ALREADY_USED',
-    `Invoice ${existing.invoice_no} was already generated with the earlier items. Check it in Invoices before generating again.`);
+    `${billName(existing)} was already saved with the earlier items. Check it in Invoices before saving again.`);
 }
 
 function checkDiscount(item, saree, maxDiscount) {
@@ -20,19 +20,20 @@ function checkDiscount(item, saree, maxDiscount) {
 }
 
 const alreadyCancelled = (invoice) =>
-  new AppError(409, 'ALREADY_CANCELLED', `Invoice ${invoice.invoice_no} is already cancelled, so it cannot be changed.`);
+  new AppError(409, 'ALREADY_CANCELLED', `${billName(invoice)} is already cancelled, so it cannot be changed.`);
 
-export function invoiceService({ runInTransaction, sarees, invoices, counters, settings, logger }) {
+export function invoiceService({ runInTransaction, sarees, invoices, counters, settings, stock, logger }) {
   // A corrected bill keeps the prices of the old one. All other prices come from the saree list.
   async function loadLines(items, maxDiscount, oldLines, session) {
     const lines = [];
     for (const item of items) {
-      const old = oldLines.find((line) => line.barcode === item.barcode);
-      const saree = old ? { ...old, _id: old.saree_id }
+      const old = oldLines.find((line) => withSlashes(line.barcode) === item.barcode);
+      const saree = old ? { ...old, _id: old.saree_id, stock_counted: Boolean(old.stock_counted) }
         : assertForSale(await sarees.findByBarcode(item.barcode, session), item.barcode);
       checkDiscount(item, saree, maxDiscount);
-      lines.push({ saree_id: saree._id, barcode: saree.barcode, name: saree.name, hsn: saree.hsn,
-        price: saree.price, gst_bp: saree.gst_bp, qty: item.qty, discount: item.discount });
+      lines.push({ saree_id: saree._id, barcode: item.barcode, name: saree.name, hsn: saree.hsn,
+        price: saree.price, gst_bp: saree.gst_bp, qty: item.qty, discount: item.discount,
+        stock_counted: saree.stock_counted ?? Number.isInteger(saree.stock) });
     }
     return lines;
   }
@@ -42,9 +43,21 @@ export function invoiceService({ runInTransaction, sarees, invoices, counters, s
     if (user.role !== OWNER) throw new AppError(403, 'NOT_ALLOWED', 'Only the owner can correct an invoice.');
     const old = await invoices.findById(id, session);
     if (!old) throw new AppError(404, 'NOT_FOUND', 'The invoice to correct was not found.');
-    if (old.status !== 'active') throw alreadyCancelled(old);
+    if (old.status === 'cancelled') throw alreadyCancelled(old);
     return old;
   }
+
+  const toPayment = (payment, user, now) => ({ ...payment, at: now, by: user.id, by_name: user.name });
+
+  // The invoice number is given only when the full amount is received, so the numbers stay in order.
+  async function issueInvoice(prefix, now, session) {
+    const year = financialYear(now);
+    const seq = await counters.next(`invoice:${year}`, session);
+    return { status: 'active', invoice_no: `${prefix}/${year}/${String(seq).padStart(5, '0')}`, issued_at: now };
+  }
+
+  const waitForPayment = async (session) =>
+    ({ status: 'pending', sale_no: `SALE-${String(await counters.next('sale', session)).padStart(5, '0')}` });
 
   return {
     list: (query) => invoices.list(query),
@@ -66,28 +79,49 @@ export function invoiceService({ runInTransaction, sarees, invoices, counters, s
       const old = await findReplaced(input.replaces, user, session);
       const lines = await loadLines(input.items, shop.max_discount_bp, old?.lines ?? [], session);
       const supplyState = input.delivery_state_code ?? shop.state_code;
-      const result = calculateInvoice(lines, supplyState !== shop.state_code);
+      const result = calculateInvoice(lines, supplyState !== shop.state_code, input.round_off);
       if (result.totals.total !== input.expected_total) {
         throw new AppError(409, 'PRICE_CHANGED', 'A price has changed. Check the new total, then generate again.');
       }
 
+      await stock.take(lines, old?.lines ?? [], session);
       const now = new Date();
-      const year = financialYear(now);
-      const seq = await counters.next(`invoice:${year}`, session);
+      const isPaid = sumPayments(input.payments) === result.totals.total;
       const invoice = await invoices.insert({
-        request_id: input.request_id, status: 'active',
-        invoice_no: `${shop.invoice_prefix}/${year}/${String(seq).padStart(5, '0')}`,
+        request_id: input.request_id,
+        ...(await (isPaid ? issueInvoice(shop.invoice_prefix, now, session) : waitForPayment(session))),
+        invoice_prefix: shop.invoice_prefix, rounded: input.round_off,
+        payments: input.payments.map((payment) => toPayment(payment, user, now)),
         shop: { name: shop.name, address: shop.address, phone: shop.phone, gstin: shop.gstin,
           state_code: shop.state_code, logo_key: shop.logo_key },
         customer: input.customer, supply_state_code: supplyState, ...result,
         created_by: user.id, created_by_name: user.name, created_at: now,
-        ...(old && { replaces_id: old._id, replaces_no: old.invoice_no }),
+        ...(old && { replaces_id: old._id, replaces_no: billName(old) }),
       }, session);
       if (old) {
-        await invoices.cancel(old._id, { cancel_reason: `Replaced by ${invoice.invoice_no}`, replaced_by_id: invoice._id,
+        await invoices.cancel(old._id, { cancel_reason: `Replaced by ${billName(invoice)}`, replaced_by_id: invoice._id,
           cancelled_by: user.id, cancelled_by_name: user.name, cancelled_at: now }, session);
       }
       return invoice;
+    }),
+
+    // The last payment turns the sale into an invoice.
+    addPayment: (id, input, user) => runInTransaction(async (session) => {
+      const sale = await invoices.findById(id, session);
+      if (!sale) throw new AppError(404, 'NOT_FOUND', 'This sale was not found.');
+      if (sale.payments?.some((payment) => payment.id === input.id)) return sale;
+      if (sale.status === 'cancelled') throw alreadyCancelled(sale);
+      if (sale.status === 'active') throw new AppError(409, 'ALREADY_PAID', `${sale.invoice_no} is already fully paid.`);
+      const balance = sale.totals.total - sumPayments(sale.payments);
+      if (input.amount > balance) {
+        const message = `Only ${formatRupees(balance)} is still to be paid`;
+        throw new AppError(422, 'VALIDATION_FAILED', message, [{ field: 'amount', message }]);
+      }
+      const now = new Date();
+      const issued = input.amount === balance ? await issueInvoice(sale.invoice_prefix, now, session) : null;
+      const saved = await invoices.addPayment(id, toPayment(input, user, now), issued, session);
+      logger.info({ event: 'payment_added', bill: billName(saved), amount: input.amount, user_id: String(user.id) }, 'Payment added');
+      return saved;
     }),
 
     async changeCustomer(id, customer, user) {
@@ -101,15 +135,19 @@ export function invoiceService({ runInTransaction, sarees, invoices, counters, s
       const invoice = await invoices.changeCustomer(id, customer,
         { at: new Date(), by: user.id, by_name: user.name, before: before.customer });
       if (!invoice) throw alreadyCancelled(before);
-      logger.info({ event: 'invoice_customer_changed', invoice_no: invoice.invoice_no, user_id: String(user.id) }, 'Invoice customer changed');
+      logger.info({ event: 'invoice_customer_changed', bill: billName(invoice), user_id: String(user.id) }, 'Invoice customer changed');
       return invoice;
     },
 
     async cancel(id, reason, user) {
-      const invoice = await invoices.cancel(id, { cancel_reason: reason, cancelled_by: user.id,
-        cancelled_by_name: user.name, cancelled_at: new Date() });
+      const invoice = await runInTransaction(async (session) => {
+        const cancelled = await invoices.cancel(id, { cancel_reason: reason, cancelled_by: user.id,
+          cancelled_by_name: user.name, cancelled_at: new Date() }, session);
+        if (cancelled) await stock.giveBack(cancelled.lines, session);
+        return cancelled;
+      });
       if (!invoice) throw alreadyCancelled(await this.get(id));
-      logger.info({ event: 'invoice_cancelled', invoice_no: invoice.invoice_no, user_id: String(user.id) }, 'Invoice cancelled');
+      logger.info({ event: 'invoice_cancelled', bill: billName(invoice), user_id: String(user.id) }, 'Invoice cancelled');
       return invoice;
     },
   };

@@ -1,0 +1,46 @@
+import { NOT_RECORDED } from '#shared';
+import { endOfIndianDay, startOfIndianDay } from '../utils/indianDay.js';
+
+const dayOf = (field) => ({ $dateToString: { date: field, format: '%Y-%m-%d', timezone: 'Asia/Kolkata' } });
+const TOP = 10;
+
+export function reportRepository(db) {
+  const run = (name, steps) => db.collection(name).aggregate(steps).toArray();
+  // A pending sale counts as sold. A cancelled one does not.
+  const soldBetween = ({ from, to }) => ({ $match: { status: { $in: ['active', 'pending'] },
+    created_at: { $gte: startOfIndianDay(from), $lte: endOfIndianDay(to) } } });
+
+  return {
+    salesByDay: (range) => run('invoices', [soldBetween(range),
+      { $group: { _id: dayOf('$created_at'), bills: { $sum: 1 }, sales: { $sum: '$totals.total' }, pieces: { $sum: { $sum: '$lines.qty' } } } }]),
+
+    // By the date of the payment, or the day it was entered when no date was given.
+    collectionsByDay: ({ from, to }) => run('invoices', [
+      { $match: { status: { $in: ['active', 'pending'] } } },
+      { $project: { payment: { $ifNull: ['$payments', [{ method: NOT_RECORDED, amount: '$totals.total', at: '$created_at' }]] } } },
+      { $unwind: '$payment' },
+      { $group: { _id: { day: { $ifNull: ['$payment.date', dayOf('$payment.at')] }, method: '$payment.method' }, amount: { $sum: '$payment.amount' } } },
+      { $match: { '_id.day': { $gte: from, $lte: to } } }]),
+
+    bySaree: (range) => run('invoices', [soldBetween(range), { $unwind: '$lines' },
+      { $group: { _id: '$lines.saree_id', name: { $last: '$lines.name' }, pieces: { $sum: '$lines.qty' }, amount: { $sum: '$lines.amount' } } },
+      { $sort: { pieces: -1, amount: -1, _id: 1 } }, { $limit: TOP }]),
+
+    byFabric: (range) => run('invoices', [soldBetween(range), { $unwind: '$lines' },
+      { $lookup: { from: 'sarees', localField: 'lines.saree_id', foreignField: '_id', as: 'saree' } },
+      { $group: { _id: { $toUpper: { $trim: { input: { $ifNull: [{ $first: '$saree.fabric' }, 'Not set'] } } } },
+        pieces: { $sum: '$lines.qty' }, amount: { $sum: '$lines.amount' } } },
+      { $sort: { amount: -1, _id: 1 } }]),
+
+    pending: () => run('invoices', [{ $match: { status: 'pending' } },
+      { $group: { _id: null, bills: { $sum: 1 }, balance: { $sum: { $subtract: ['$totals.total', { $sum: '$payments.amount' }] } } } }]),
+
+    purchases: ({ from, to }) => run('purchases', [{ $match: { date: { $gte: from, $lte: to } } },
+      { $group: { _id: null, pieces: { $sum: '$qty' }, amount: { $sum: { $multiply: ['$qty', { $ifNull: ['$price', 0] }] } } } }]),
+
+    stock: (limit) => run('sarees', [{ $match: { active: true } },
+      { $group: { _id: null, designs: { $sum: 1 }, pieces: { $sum: '$stock' },
+        cost: { $sum: { $multiply: [{ $ifNull: ['$stock', 0] }, { $ifNull: ['$purchase_price', 0] }] } },
+        low: { $sum: { $cond: [{ $and: [{ $isNumber: '$stock' }, { $lte: ['$stock', limit ?? -1] }] }, 1, 0] } } } }]),
+  };
+}

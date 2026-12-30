@@ -1,6 +1,7 @@
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { PASSWORD, sale, shop, silk, startServer } from './helpers.js';
+import { withDashes } from '#shared';
+import { PASSWORD, sale, shop, silk, silkEdit, startServer } from './helpers.js';
 
 describe.each([['replica set', false], ['normal MongoDB on one computer', true]])('%s', (_name, single) => {
   let server;
@@ -20,7 +21,7 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
 
   test('invoices need shop settings first', async () => {
     const saree = (await staff.post('/sarees').send(silk)).body;
-    expect(saree.barcode).toBe('1000000001');
+    expect(saree.barcode).toBe('IST/SIL/001');
     ({ barcode, _id: sareeId } = saree);
     expect((await staff.post('/invoices').send(sale(barcode))).body.code).toBe('SETTINGS_REQUIRED');
     expect((await owner.put('/settings').send(shop)).body.configured).toBe(true);
@@ -64,7 +65,7 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     const { body } = await staff.get('/sarees?search=kanchi');
     expect(body.total).toBe(1);
     expect((await staff.get('/sarees?search=.*')).body.total).toBe(0);
-    const image = await staff.get(`/barcodes/${barcode}?type=qr`);
+    const image = await staff.get(`/barcodes/${withDashes(barcode)}?type=qr`);
     expect(image.headers['content-type']).toMatch(/svg/);
   });
 
@@ -73,10 +74,10 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     expect(status).toBe(201);
     expect(body.invoice_no).toMatch(/^IST\/\d\d-\d\d\/00001$/);
     expect(body.totals).toMatchObject({ taxable: 238096, cgst: 5952, sgst: 5952, igst: 0, total: 250000 });
-    await staff.put(`/sarees/${sareeId}`).send({ ...silk, price: 300000 });
+    await staff.put(`/sarees/${sareeId}`).send(silkEdit({ price: 300000 }));
     expect((await staff.get(`/invoices/${body._id}`)).body.lines[0].price).toBe(250000);
     expect((await staff.post('/invoices').send(sale(barcode))).body.code).toBe('PRICE_CHANGED');
-    await staff.put(`/sarees/${sareeId}`).send(silk);
+    await staff.put(`/sarees/${sareeId}`).send(silkEdit());
   });
 
   test('delivery to another state uses IGST', async () => {
@@ -107,7 +108,7 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
 
   test('hidden sarees cannot be scanned or sold', async () => {
     await staff.patch(`/sarees/${sareeId}/active`).send({ active: false });
-    expect((await staff.get(`/sarees/barcode/${barcode}`)).body.code).toBe('SAREE_HIDDEN');
+    expect((await staff.get(`/sarees/barcode/${encodeURIComponent(barcode)}`)).body.code).toBe('SAREE_HIDDEN');
     expect((await staff.post('/invoices').send(sale(barcode))).body.code).toBe('SAREE_HIDDEN');
     await staff.patch(`/sarees/${sareeId}/active`).send({ active: true });
   });
@@ -134,7 +135,7 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
 
   test('a corrected bill gets a new number, keeps old prices and cancels the old bill', async () => {
     const old = (await staff.post('/invoices').send(sale(barcode))).body;
-    await staff.put(`/sarees/${sareeId}`).send({ ...silk, price: 300000 });
+    await staff.put(`/sarees/${sareeId}`).send(silkEdit({ price: 300000 }));
     await staff.patch(`/sarees/${sareeId}/active`).send({ active: false });
     const request = sale(barcode, { replaces: old._id, items: [{ barcode, qty: 2, discount: 0 }], expected_total: 500000 });
     expect((await staff.post('/invoices').send(request)).status).toBe(403);
@@ -145,7 +146,7 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     expect(after).toMatchObject({ status: 'cancelled', cancel_reason: `Replaced by ${results[0].body.invoice_no}` });
     expect((await owner.post('/invoices').send({ ...request, request_id: sale(barcode).request_id })).body.code).toBe('ALREADY_CANCELLED');
     expect((await owner.put(`/invoices/${old._id}/customer`).send({ name: 'X' })).body.code).toBe('ALREADY_CANCELLED');
-    await staff.put(`/sarees/${sareeId}`).send(silk);
+    await staff.put(`/sarees/${sareeId}`).send(silkEdit());
     await staff.patch(`/sarees/${sareeId}/active`).send({ active: true });
   });
 

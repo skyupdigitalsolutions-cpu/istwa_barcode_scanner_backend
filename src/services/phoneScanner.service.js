@@ -1,5 +1,6 @@
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { AppError } from '../utils/AppError.js';
+import { notEnoughStock } from '../utils/stockErrors.js';
 
 const MINUTE = 60 * 1000;
 const CODE_TIME = 5 * MINUTE;
@@ -87,6 +88,7 @@ export function phoneScannerService({ sareeService, isAllowedOrigin, now = Date.
       if (pair.listeners.size === 0) throw new AppError(409, 'COMPUTER_NOT_READY', 'Open "New bill" on the computer, then scan again.');
 
       const saree = await sareeService.findForSale(barcode);
+      if (saree.stock === 0) throw notEnoughStock(saree.name, 0);
       const answer = { name: saree.name };
       pair.scans.set(scanId, answer);
       if (pair.scans.size > KEPT_EVENTS) pair.scans.delete(pair.scans.keys().next().value);

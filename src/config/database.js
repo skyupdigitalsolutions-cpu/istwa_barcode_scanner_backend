@@ -1,5 +1,5 @@
 import { MongoClient } from 'mongodb';
-import { indexes } from './indexes.js';
+import { indexes, oldIndexes } from './indexes.js';
 import { validators } from './validators.js';
 
 const CONNECT_HELP = 'Could not connect to MongoDB.\n'
@@ -30,5 +30,8 @@ export async function prepareDatabase(db) {
   }
   for (const [name, list] of Object.entries(indexes)) {
     await db.collection(name).createIndexes(list);
+  }
+  for (const [name, index] of oldIndexes) {
+    if (await db.collection(name).indexExists(index)) await db.collection(name).dropIndex(index);
   }
 }

@@ -13,7 +13,7 @@ function buildFilter({ search, status, from, to }) {
   }
   if (search) {
     const pattern = { $regex: escapeRegex(search), $options: 'i' };
-    filter.$or = [{ invoice_no: pattern }, { 'customer.name': pattern }, { 'customer.phone': pattern }];
+    filter.$or = [{ invoice_no: pattern }, { sale_no: pattern }, { 'customer.name': pattern }, { 'customer.phone': pattern }];
   }
   return filter;
 }
@@ -39,10 +39,13 @@ export function invoiceRepository(db) {
     },
     // Keeps the earlier details, so every change can be checked later.
     changeCustomer: (id, customer, note) => collection.findOneAndUpdate(
-      { _id: new ObjectId(id), status: 'active' },
+      { _id: new ObjectId(id), status: { $ne: 'cancelled' } },
       { $set: { customer }, $push: { changes: note } }, { returnDocument: 'after' }),
+    addPayment: (id, payment, change, session) => collection.findOneAndUpdate(
+      { _id: new ObjectId(id), status: 'pending' },
+      { $push: { payments: payment }, ...(change && { $set: change }) }, { returnDocument: 'after', session }),
     cancel: (id, change, session) => collection.findOneAndUpdate(
-      { _id: new ObjectId(id), status: 'active' },
+      { _id: new ObjectId(id), status: { $ne: 'cancelled' } },
       { $set: { status: 'cancelled', ...change } }, { returnDocument: 'after', session }),
   };
 }

@@ -26,6 +26,9 @@ export const createLimits = () => ({
     createLimit({ windowMs: 15 * MINUTE, limit: 8, skipSuccessfulRequests: true }),
     createLimit({ windowMs: 15 * MINUTE, limit: 40, skipSuccessfulRequests: true, keyGenerator: () => 'all' }),
   ],
+  // Wrong notebook codes: per person and notebook.
+  notebook: createLimit({ windowMs: 15 * MINUTE, limit: 8, skipSuccessfulRequests: true,
+    keyGenerator: (req) => `${req.user.id}|${req.params.id}` }),
   // Failed logins only: per account from one address, per address, and per account.
   login: [
     createLimit({ windowMs: 15 * MINUTE, limit: 5, skipSuccessfulRequests: true,

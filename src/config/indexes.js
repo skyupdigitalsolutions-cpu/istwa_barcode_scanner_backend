@@ -2,6 +2,8 @@ export const indexes = {
   users: [{ key: { login: 1 }, name: 'login_unique', unique: true }],
   sarees: [
     { key: { barcode: 1 }, name: 'barcode_unique', unique: true },
+    { key: { old_barcode: 1 }, name: 'old_barcode_unique', unique: true,
+      partialFilterExpression: { old_barcode: { $type: 'string' } } },
     { key: { sku: 1 }, name: 'sku_unique', unique: true,
       partialFilterExpression: { sku: { $type: 'string' } } },
     { key: { import_ref: 1 }, name: 'import_ref_unique', unique: true,
@@ -10,9 +12,20 @@ export const indexes = {
     { key: { created_at: -1 }, name: 'newest' },
   ],
   invoices: [
-    { key: { invoice_no: 1 }, name: 'invoice_no_unique', unique: true },
+    // A sale that is not fully paid has no invoice number yet.
+    { key: { invoice_no: 1 }, name: 'invoice_no_once', unique: true,
+      partialFilterExpression: { invoice_no: { $type: 'string' } } },
+    { key: { status: 1, created_at: -1 }, name: 'status_newest' },
     { key: { request_id: 1 }, name: 'request_id_unique', unique: true },
     { key: { created_at: -1 }, name: 'newest' },
     { key: { 'customer.phone': 1 }, name: 'customer_phone' },
   ],
+  purchases: [
+    { key: { ref: 1 }, name: 'ref_unique', unique: true, partialFilterExpression: { ref: { $type: 'string' } } },
+    { key: { date: -1, created_at: -1 }, name: 'newest' },
+  ],
+  note_entries: [{ key: { notebook_id: 1 }, name: 'notebook' }],
 };
+
+// Replaced by the indexes above.
+export const oldIndexes = [['invoices', 'invoice_no_unique']];
