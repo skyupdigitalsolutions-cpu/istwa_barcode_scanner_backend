@@ -1,4 +1,4 @@
-import { BARCODE_PREFIX, fabricCode, formatRupees, isOldBarcode, sellingPriceFor } from '#shared';
+import { BARCODE_PREFIX, fabricCode, formatRupees, isOldBarcode, mrpFor, sellingPriceFor } from '#shared';
 import { AppError } from '../utils/AppError.js';
 import { assertForSale } from '../utils/assertForSale.js';
 import { duplicateError } from '../utils/duplicateError.js';
@@ -25,14 +25,25 @@ export function sareeService({ runInTransaction, sarees, counters, settings, pho
 
   // Purchase price plus margin. While the purchase price stays the same, the selling price stays too,
   // so a new margin does not change sarees whose stickers are already printed.
-  async function sellingPrice({ purchase_price: cost, mrp }, before) {
+  function sellingPrice(cost, rules, before) {
     if (before && (cost ?? null) === (before.purchase_price ?? null)) return before.price;
     if (cost === undefined) throw fieldError('purchase_price', 'Purchase price is required');
-    const { margin_rules: rules } = await settings.get();
     const price = sellingPriceFor(cost, rules);
     if (price === null) throw fieldError('purchase_price', `No margin is set for ${formatRupees(cost)}. Add it in Settings first`);
-    if (mrp !== undefined && price > mrp) throw fieldError('mrp', `MRP is below the selling price of ${formatRupees(price)}`);
     return price;
+  }
+
+  // A typed MRP is kept. An empty one is worked out from the selling price, and "mrp_auto" remembers that,
+  // so it can follow a new selling price later. While the selling price stays the same, the MRP stays too.
+  async function pricesFor({ purchase_price: cost, mrp }, before) {
+    const { margin_rules: rules } = await settings.get();
+    const price = sellingPrice(cost, rules, before);
+    if (mrp !== undefined) {
+      if (price > mrp && !(before && before.price === price && before.mrp === mrp)) throw fieldError('mrp', `MRP is below the selling price of ${formatRupees(price)}`);
+      return { price, mrp, mrp_auto: false };
+    }
+    const isSame = before?.mrp_auto && before.mrp && before.price === price;
+    return { price, mrp: isSame ? before.mrp : mrpFor(cost, price, rules), mrp_auto: true };
   }
 
   async function change(id, values) {
@@ -42,8 +53,8 @@ export function sareeService({ runInTransaction, sarees, counters, settings, pho
   }
 
   async function create(input, user, extra = {}) {
-    const price = await sellingPrice(input);
-    return runInTransaction((session) => insert({ ...input, ...extra, price }, user, session));
+    const prices = await pricesFor(input);
+    return runInTransaction((session) => insert({ ...input, ...extra, ...prices }, user, session));
   }
 
   async function insert(values, user, session) {
@@ -85,7 +96,16 @@ export function sareeService({ runInTransaction, sarees, counters, settings, pho
     create,
     // For a receipt, where many sarees are saved together.
     insert,
-    sellingPrice,
+    pricesFor,
+
+    // For sarees saved before the MRP was set up. An MRP that is already there is never changed.
+    async fillMrp(user) {
+      const { margin_rules: rules } = await settings.get();
+      const found = (await sarees.findWithoutMrp()).map(({ _id, purchase_price: cost, price }) => ({ _id, price, mrp: mrpFor(cost, price, rules) })).filter(({ mrp }) => mrp);
+      const count = found.length > 0 ? await sarees.setMissingMrp(found) : 0;
+      logger.info({ event: 'mrp_filled', count, user_id: String(user.id) }, 'MRP added to sarees');
+      return { count };
+    },
 
     // Every row gets its own answer, so one problem does not stop the others.
     async importMany(rows, user) {
@@ -95,8 +115,8 @@ export function sareeService({ runInTransaction, sarees, counters, settings, pho
     },
 
     async update(id, input) {
-      const price = await sellingPrice(input, await this.get(id));
-      const saree = await change(id, { ...emptyAsNull(OPTIONAL, input), price });
+      const prices = await pricesFor(input, await this.get(id));
+      const saree = await change(id, { ...emptyAsNull(OPTIONAL, input), ...prices });
       return isOldBarcode(saree.barcode) ? renewBarcode(saree) : saree;
     },
 

@@ -1,16 +1,18 @@
-import { sellingPriceFor } from '#shared';
+import { mrpFor, sellingPriceFor } from '#shared';
 import { AppError } from '../utils/AppError.js';
 import { rowRef } from '../utils/rowRef.js';
 
 const REF_KEYS = ['date', 'code', 'qty', 'price', 'supplier', 'invoice_no', 'note'];
 
 export function purchaseService({ runInTransaction, sarees, sareeService, purchases, settings, logger }) {
-  // A new purchase price gives a new selling price. It stays as it is without a margin, or if it would be above the MRP.
+  // A new purchase price gives a new selling price. It stays as it is without a margin, or if it would be above an MRP that was typed.
+  // An MRP that was worked out follows the new selling price.
   function newPrices(saree, cost, rules) {
     if (cost === undefined || cost === saree.purchase_price) return {};
     const price = sellingPriceFor(cost, rules);
-    const isUsable = price !== null && price !== saree.price && (!saree.mrp || price <= saree.mrp);
-    return { purchase_price: cost, ...(isUsable && { price }) };
+    const isTyped = Boolean(saree.mrp) && !saree.mrp_auto;
+    const isUsable = price !== null && price !== saree.price && (!isTyped || price <= saree.mrp);
+    return { purchase_price: cost, ...(isUsable && { price, ...(!isTyped && { mrp: mrpFor(cost, price, rules), mrp_auto: true }) }) };
   }
 
   const create = async (input, user, ref) => {
@@ -57,18 +59,18 @@ export function purchaseService({ runInTransaction, sarees, sareeService, purcha
     for (const [index, row] of rows.entries()) {
       if (row.saree_id) priced.push(row);
       else {
-        const price = await sareeService.sellingPrice({ purchase_price: row.price }).catch((error) => {
+        const prices = await sareeService.pricesFor({ purchase_price: row.price }).catch((error) => {
           throw new AppError(error.status, error.code, error.message, [{ field: `rows.${index}.price`, message: error.message }]);
         });
-        priced.push({ ...row, selling: price });
+        priced.push({ ...row, prices });
       }
     }
     return priced;
   }
 
-  async function receiveRow({ saree_id: id, name, region, fabric, hsn, qty, price, selling }, details, user, rules, session) {
+  async function receiveRow({ saree_id: id, name, region, fabric, hsn, qty, price, prices }, details, user, rules, session) {
     const saree = id ? await sarees.findById(id, session)
-      : await sareeService.insert({ name, region, fabric, hsn, purchase_price: price, price: selling, stock: 0 }, user, session);
+      : await sareeService.insert({ name, region, fabric, hsn, purchase_price: price, ...prices, stock: 0 }, user, session);
     if (!saree) throw new AppError(409, 'NOT_FOUND', `${name} was not found in your sarees. Add it as a new saree.`);
     const { ref, receipt_id, ...input } = details;
     return addToStock(saree, { ...input, qty, price }, user, { ref, receipt_id, is_new_saree: !id }, rules, session);

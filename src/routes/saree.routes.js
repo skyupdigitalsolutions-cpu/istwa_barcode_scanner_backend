@@ -10,6 +10,7 @@ export function sareeRoutes({ controller, requireAuth }) {
   router.get('/', validateQuery(sareeQuerySchema), controller.list);
   router.post('/', validateBody(newSareeSchema), controller.create);
   router.post('/import', validateBody(importSareesSchema), controller.importMany);
+  router.post('/fill-mrp', controller.fillMrp);
   router.get('/barcode/:barcode', validateParams(barcodeParamsSchema), controller.scan);
   router.get('/:id', id, controller.get);
   router.put('/:id', id, validateBody(sareeSchema), controller.update);

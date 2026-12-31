@@ -39,6 +39,13 @@ export function sareeRepository(db) {
       .project({ name: 1, hsn: 1, fabric: 1 }).sort({ created_at: -1 }).limit(1000).toArray(),
     findByCode: (code, session) => collection.findOne({ $or: [{ barcode: withDashes(code) }, { old_barcode: code }, { sku: code }] }, { session }),
     setPrices: (id, prices, session) => collection.updateOne({ _id: new ObjectId(id) }, { $set: prices }, { session }),
+    findWithoutMrp: () => collection.find({ mrp: null }).project({ price: 1, purchase_price: 1 }).toArray(),
+    // Checks the price and the empty MRP again, in case somebody changed the saree in the meantime.
+    async setMissingMrp(found) {
+      const result = await collection.bulkWrite(found.map(({ _id, price, mrp }) => ({
+        updateOne: { filter: { _id, price, mrp: null }, update: { $set: { mrp, mrp_auto: true, updated_at: new Date() } } } })));
+      return result.modifiedCount;
+    },
     findWithOldBarcode: () => collection.find({ barcode: /^\d{10}$/, fabric: { $type: 'string' } }).sort({ created_at: 1 }).toArray(),
     replaceBarcode: (saree, barcode, session) => collection.findOneAndUpdate({ _id: saree._id, barcode: saree.barcode },
       { $set: { barcode, old_barcode: saree.barcode } }, { returnDocument: 'after', session }),
