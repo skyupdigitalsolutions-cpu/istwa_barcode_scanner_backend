@@ -55,6 +55,13 @@ export function invoiceRepository(db) {
     changeCustomer: (id, customer, note) => collection.findOneAndUpdate(
       { _id: new ObjectId(id), status: { $ne: 'cancelled' } },
       { $set: { customer }, $push: { changes: note } }, { returnDocument: 'after' }),
+    // Two people can ask at the same moment: the first secret stays.
+    async setShareToken(id, token) {
+      await collection.updateOne({ _id: new ObjectId(id), share_token: { $exists: false } }, { $set: { share_token: token } });
+      return (await collection.findOne({ _id: new ObjectId(id) }, { projection: { share_token: 1 } })).share_token;
+    },
+    findByShareToken: (token) => collection.findOne({ share_token: token }),
+    addMessage: (id, message) => collection.findOneAndUpdate({ _id: new ObjectId(id) }, { $push: { messages: message } }, { returnDocument: 'after' }),
     addPayment: (id, payment, change, session) => collection.findOneAndUpdate(
       { _id: new ObjectId(id), status: 'pending' },
       { $push: { payments: payment }, ...(change && { $set: change }) }, { returnDocument: 'after', session }),

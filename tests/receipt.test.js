@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { gstRateFor, indianToday, settingsSchema } from '#shared';
@@ -201,6 +203,80 @@ test('a photo of a signature becomes ink without paper, and bills keep it', asyn
   expect(data[3]).toBe(0);
   const { body: saree } = await owner.post('/sarees').send(silk);
   expect((await staff.post('/invoices').send(sale(saree.barcode))).body.shop.signature_key).toBe(body.signature_key);
+
+  // A new deployment empties the folder of the server. The signature and the logo are in the database.
+  const { body: withLogo } = await owner.post('/settings/logo').attach('photo', signed, 'logo.jpg');
+  await rm(server.photoDir, { recursive: true, force: true });
+  for (const key of [withLogo.logo_key, withLogo.signature_key]) {
+    const { status, headers } = await staff.get(`/photos/${key}`);
+    expect([status, headers['content-type']]).toEqual([200, 'image/webp']);
+  }
+  expect((await owner.get('/photos/unknown.webp')).status).toBe(404);
+  expect((await staff.delete('/settings/signature')).status).toBe(403);
+  expect((await owner.delete('/settings/signature')).body).toMatchObject({ signature_key: null, logo_key: withLogo.logo_key });
+  // A logo that is still a file is copied when the server starts.
+  await mkdir(server.photoDir, { recursive: true });
+  await writeFile(path.join(server.photoDir, 'old.webp'), 'picture');
+  await server.db.collection('settings').updateOne({ _id: 'shop' }, { $set: { logo_key: 'old.webp' } });
+  await server.container().keepPictures();
+  await rm(server.photoDir, { recursive: true, force: true });
+  expect((await owner.get('/photos/old.webp')).status).toBe(200);
+  await server.stop();
+}, 60000);
+
+test('items can be typed on the bill, without a barcode and without stock', async () => {
+  const server = await startServer();
+  await server.addUser('owner@shop.test', 'owner');
+  const owner = await server.signIn('owner@shop.test');
+  await owner.put('/settings').send(shop);
+  const { body: saree } = await owner.post('/sarees').send(silk);
+  const typed = (extra, item) => ({ manual: { name: 'Handmade', price: 100000, ...extra }, qty: 2, discount: 0, ...item });
+  const request = sale('', { items: [{ barcode: saree.barcode, qty: 1, discount: 0 }, typed(), typed({ name: 'Blouse', hsn: '6206', is_saree: false }, { qty: 1 })], expected_total: saree.price + 300000 });
+  const { body, status } = await owner.post('/invoices').send(request);
+  expect(status).toBe(201);
+  expect(body.lines[1]).toMatchObject({ manual: true, is_saree: true, barcode: null, saree_id: null, hsn: null, amount: 200000, stock_counted: false });
+  expect(body.lines[2]).toMatchObject({ hsn: '6206', is_saree: false });
+  expect((await owner.post('/invoices').send(request)).body._id).toBe(body._id);
+  expect((await owner.post('/invoices').send({ ...request, items: [request.items[0], typed({ price: 99900 }), request.items[2]] })).body.code).toBe('REQUEST_ALREADY_USED');
+
+  const bill = (items, total, extra) => owner.post('/invoices').send(sale('', { items, expected_total: total, ...extra }));
+  expect((await bill([typed({}, { barcode: saree.barcode })], 200000)).status).toBe(422);
+  expect((await bill([{ qty: 1, discount: 0 }], 0)).status).toBe(422);
+  expect((await bill([typed({ price: 0 })], 0)).status).toBe(422);
+  expect((await bill([typed({}, { discount: 100000 })], 100000)).body.code).toBe('DISCOUNT_NOT_ALLOWED');
+
+  // Correcting it gives the pieces of the saree back, and the typed price can be changed.
+  const { body: corrected } = await bill([typed({ price: 90000 })], 180000, { replaces: body._id });
+  expect(corrected.lines).toHaveLength(1);
+  expect((await owner.get(`/sarees/${saree._id}`)).body.stock).toBe(saree.stock);
+  const { body: report } = await owner.get(`/reports?from=${today}&to=${today}`);
+  expect(report.sarees).toMatchObject([{ name: 'Handmade', pieces: 2 }]);
+  await owner.post(`/invoices/${corrected._id}/cancel`).send({ reason: 'Test is over' });
+  expect((await owner.get(`/invoices/${corrected._id}`)).body.status).toBe('cancelled');
+  await server.stop();
+}, 60000);
+
+test('a bill without GST has no tax and its own numbers', async () => {
+  const server = await startServer();
+  await server.addUser('owner@shop.test', 'owner');
+  const owner = await server.signIn('owner@shop.test');
+  await owner.put('/settings').send({ ...shop, gst_added: true });
+  const { body: saree } = await owner.post('/sarees').send({ ...silk, purchase_price: 100000 });
+  const bill = (total, extra) => owner.post('/invoices').send(sale(saree.barcode, { expected_total: total, ...extra }));
+  expect((await bill(105000)).body).toMatchObject({ with_gst: true, invoice_no: expect.stringMatching(/^IST\/20\d\d-\d\d\/001$/) });
+
+  const request = sale(saree.barcode, { expected_total: 100000, with_gst: false });
+  const { body } = await owner.post('/invoices').send(request);
+  expect(body).toMatchObject({ with_gst: false, invoice_no: expect.stringMatching(/^ISTN\/20\d\d-\d\d\/001$/), totals: { taxable: 100000, cgst: 0, sgst: 0, igst: 0, total: 100000 } });
+  expect((await owner.post('/invoices').send(request)).body._id).toBe(body._id);
+  expect((await owner.post('/invoices').send({ ...request, with_gst: true })).body.code).toBe('REQUEST_ALREADY_USED');
+
+  // A pending sale keeps its kind when it is paid later.
+  const { body: pending } = await bill(100000, { with_gst: false, payments: [] });
+  const { body: paid } = await owner.post(`/invoices/${pending._id}/payments`).send({ id: randomUUID(), method: 'cash', amount: 100000 });
+  expect(paid.invoice_no).toMatch(/^ISTN\/.*\/002$/);
+  // Tax invoices have no gap.
+  expect((await bill(105000)).body.invoice_no).toMatch(/^IST\/.*\/002$/);
   await server.stop();
 }, 60000);
 

@@ -25,7 +25,7 @@ export function reportRepository(db) {
       { $match: { '_id.day': { $gte: from, $lte: to } } }]),
 
     bySaree: (range) => run('invoices', [soldBetween(range), { $unwind: '$lines' },
-      { $group: { _id: '$lines.saree_id', name: { $last: '$lines.name' }, pieces: { $sum: '$lines.qty' }, amount: { $sum: LINE_TOTAL } } },
+      { $group: { _id: { $ifNull: ['$lines.saree_id', '$lines.name'] }, name: { $last: '$lines.name' }, pieces: { $sum: '$lines.qty' }, amount: { $sum: LINE_TOTAL } } },
       { $sort: { pieces: -1, amount: -1, _id: 1 } }, { $limit: TOP }]),
 
     byFabric: (range) => run('invoices', [soldBetween(range), { $unwind: '$lines' },

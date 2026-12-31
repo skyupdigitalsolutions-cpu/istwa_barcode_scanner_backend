@@ -4,11 +4,13 @@ import { customerController } from './controllers/customer.controller.js';
 import { followUpController } from './controllers/followUp.controller.js';
 import { invoiceController } from './controllers/invoice.controller.js';
 import { notebookController } from './controllers/notebook.controller.js';
+import { photoController } from './controllers/photo.controller.js';
 import { phoneScannerController } from './controllers/phoneScanner.controller.js';
 import { purchaseController } from './controllers/purchase.controller.js';
 import { reportController } from './controllers/report.controller.js';
 import { sareeController } from './controllers/saree.controller.js';
 import { settingsController } from './controllers/settings.controller.js';
+import { shareInvoiceController } from './controllers/shareInvoice.controller.js';
 import { userController } from './controllers/user.controller.js';
 import { requireAuth } from './middleware/requireAuth.js';
 import { counterRepository } from './repositories/counter.repository.js';
@@ -16,6 +18,7 @@ import { customerRepository } from './repositories/customer.repository.js';
 import { followUpRepository } from './repositories/followUp.repository.js';
 import { invoiceRepository } from './repositories/invoice.repository.js';
 import { notebookRepository } from './repositories/notebook.repository.js';
+import { pictureRepository } from './repositories/picture.repository.js';
 import { purchaseRepository } from './repositories/purchase.repository.js';
 import { reportRepository } from './repositories/report.repository.js';
 import { sareeRepository } from './repositories/saree.repository.js';
@@ -26,6 +29,7 @@ import { barcodeService as createBarcodeService } from './services/barcode.servi
 import { customerService as createCustomerService } from './services/customer.service.js';
 import { followUpService as createFollowUpService } from './services/followUp.service.js';
 import { invoiceService as createInvoiceService } from './services/invoice.service.js';
+import { invoicePdfService } from './services/invoicePdf.service.js';
 import { notebookService } from './services/notebook.service.js';
 import { phoneScannerService } from './services/phoneScanner.service.js';
 import { photoService } from './services/photo.service.js';
@@ -34,8 +38,10 @@ import { receiptService } from './services/receipt.service.js';
 import { reportService } from './services/report.service.js';
 import { sareeService as createSareeService } from './services/saree.service.js';
 import { settingsService as createSettingsService } from './services/settings.service.js';
+import { shareInvoiceService } from './services/shareInvoice.service.js';
 import { stockService } from './services/stock.service.js';
 import { userService as createUserService } from './services/user.service.js';
+import { whatsappService } from './services/whatsapp.service.js';
 import { createOriginCheck } from './utils/allowedOrigin.js';
 import { createRunInTransaction, createRunOneAtATime } from './utils/runInTransaction.js';
 import { createTokens } from './utils/tokens.js';
@@ -44,7 +50,7 @@ import { createTokens } from './utils/tokens.js';
 export function createContainer({ client, db, hasTransactions, config, logger }) {
   const runInTransaction = hasTransactions ? createRunInTransaction(client) : createRunOneAtATime();
   const tokens = createTokens(config.jwtSecret);
-  const photos = photoService({ photoDir: config.photoDir });
+  const photos = photoService({ photoDir: config.photoDir, pictures: pictureRepository(db) });
 
   const sarees = sareeRepository(db);
   const invoices = invoiceRepository(db);
@@ -53,12 +59,15 @@ export function createContainer({ client, db, hasTransactions, config, logger })
   const customers = customerRepository(db);
   const followUps = followUpRepository(db);
 
-  const settingsService = createSettingsService({ settings: settingsRepository(db), photos, logger });
+  const whatsapp = whatsappService({ ...config.whatsapp, logger });
+  const settingsService = createSettingsService({ settings: settingsRepository(db), photos, whatsapp, logger });
   const sareeService = createSareeService({ runInTransaction, sarees, counters, settings: settingsService, photos, logger });
   const customerService = createCustomerService({ customers, followUps, invoices, logger });
   const followUpService = createFollowUpService({ followUps, customers, customerService, invoices });
   const invoiceService = createInvoiceService({ runInTransaction, sarees, invoices, counters,
     settings: settingsService, stock: stockService({ sarees }), followUps: followUpService, logger });
+  const shareInvoice = shareInvoiceService({ invoices, whatsapp, appOrigin: config.appOrigin, logger,
+    invoicePdf: invoicePdfService({ photos, settings: settingsService, logger }) });
   const authService = createAuthService({ users, tokens, logger });
   const userService = createUserService({ runInTransaction, users, counters, logger });
 
@@ -68,6 +77,7 @@ export function createContainer({ client, db, hasTransactions, config, logger })
   return {
     db,
     addOldCustomers: customerService.addFromOldBills,
+    keepPictures: settingsService.keepPictures,
     renewOldBarcodes: sareeService.renewOldBarcodes,
     photoDir: config.photoDir,
     requireAuth: requireAuth({ tokens, users }),
@@ -78,6 +88,7 @@ export function createContainer({ client, db, hasTransactions, config, logger })
       followUp: followUpController({ followUpService }),
       invoice: invoiceController({ invoiceService }),
       notebook: notebookController({ notebookService: notebookService({ notebooks: notebookRepository(db), logger }) }),
+      photo: photoController({ photos }),
       phoneScanner: phoneScannerController({ phoneScanner, barcodeService }),
       purchase: purchaseController({ 
         purchaseService: purchaseService({ runInTransaction, sarees, sareeService, purchases: purchaseRepository(db), settings: settingsService, logger }),
@@ -85,6 +96,7 @@ export function createContainer({ client, db, hasTransactions, config, logger })
       }),
       report: reportController({ reportService: reportService({ reports: reportRepository(db), settings: settingsService }) }),
       saree: sareeController({ sareeService }),
+      shareInvoice: shareInvoiceController({ shareInvoice }),
       settings: settingsController({ settingsService }),
       user: userController({ userService }),
     },

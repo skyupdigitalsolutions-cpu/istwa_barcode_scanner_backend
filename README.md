@@ -101,6 +101,12 @@ tests/
 - A purchase adds its pieces to the stock. Importing the same file twice does not add them twice.
 - GST is added on top of the selling price, or is inside it: "Add GST on top of the selling price" in Settings (`gst_added`). Each bill keeps its own way.
 - A saree has no GST rate. A bill takes the usual rate from Settings (`src/shared/gst/gstRate.js`), and it can be changed on the bill.
+- `src/pdf/` draws the A4 invoice as a PDF. Change it together with `InvoicePrintA4.jsx` in the frontend. The font is Noto Sans (see its license file).
+- Send on WhatsApp: with `WHATSAPP_TOKEN` and `WHATSAPP_PHONE_ID` the PDF is sent with the WhatsApp Cloud API. The approved template
+  `invoice_ready` (category Utility, language English `en`) has a document header and three values: name, invoice number, total.
+  Without these, the button opens WhatsApp with a private link (`/api/shared-invoices/...`). A cancelled invoice closes its link.
+- The logo and the signature are stored in MongoDB (`pictures`). Photos of sarees are files in `PHOTO_DIR`, which needs a permanent disk (a Railway volume at `/data`).
+- A bill without GST (`with_gst: false`) has its own numbers, `ISTN/2026-27/001`.
 - Invoice numbers look like `IST/2026-27/001` and start again every April (`src/utils/invoiceNumber.js`). GST allows 16 characters, so after 9,999 bills in a year the year gets shorter.
 - Scan receipt: `src/services/receipt.service.js` sends the photo or PDF to an AI service and gives back rows to check. It needs
   `OPENAI_API_KEY` (or `ANTHROPIC_API_KEY`); without a key only this feature is off. `RECEIPT_MODEL` is optional. The services are in

@@ -24,14 +24,14 @@ export const silk = { name: 'Kanchipuram Silk', sku: 'KS-1', purchase_price: 250
 // Editing a saree does not change its stock.
 export const silkEdit = (extra) => ({ ...silk, ...extra, stock: undefined });
 
-export async function startServer({ single = false, receipt = {} } = {}) {
+export async function startServer({ single = false, receipt = {}, whatsapp = {} } = {}) {
   const mongo = single ? await MongoMemoryServer.create()
     : await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   const { client, db, hasTransactions } = await connectDatabase({ mongoUri: mongo.getUri(), dbName: 'test' });
   await prepareDatabase(db);
   await db.collection('settings').insertOne({ _id: 'shop', margin_rules: NO_MARGIN }, { bypassDocumentValidation: true });
   const config = { env: 'production', jwtSecret: 'x'.repeat(40), appOrigin: ORIGIN, secureCookie: true, trustProxy: 1,
-    photoDir: await mkdtemp(path.join(os.tmpdir(), 'istwa-')), frontendDir: null, receipt };
+    photoDir: await mkdtemp(path.join(os.tmpdir(), 'istwa-')), frontendDir: null, receipt, whatsapp };
   const logger = createLogger('test');
   const container = () => createContainer({ client, db, hasTransactions, config, logger });
   const build = () => createApp({ config, logger, container: container() });
@@ -51,7 +51,7 @@ export async function startServer({ single = false, receipt = {} } = {}) {
     await client.close();
     await mongo.stop();
   };
-  return { app, build, container, db, addUser, signIn, stop };
+  return { app, build, container, db, photoDir: config.photoDir, addUser, signIn, stop };
 }
 
 // Fully paid in cash, unless the test gives other payments.

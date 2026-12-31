@@ -1,13 +1,13 @@
 import { DEFAULT_SETTINGS, gstRateFor } from '#shared';
 import { emptyAsNull } from '../utils/emptyAsNull.js';
 
-export function settingsService({ settings, photos, logger }) {
+export function settingsService({ settings, photos, whatsapp, logger }) {
   const get = async (session) => {
     const saved = await settings.get(session);
     const all = { ...DEFAULT_SETTINGS, ...saved };
     // The footer of the invoice always shows the website and email, so empty ones get the usual values.
     for (const key of ['website', 'email']) all[key] ||= DEFAULT_SETTINGS[key];
-    return { ...all, default_gst_bp: gstRateFor({}, all), configured: Boolean(saved?.gstin) };
+    return { ...all, default_gst_bp: gstRateFor({}, all), configured: Boolean(saved?.gstin), whatsapp_ready: whatsapp.isReady };
   };
 
   return {
@@ -25,8 +25,22 @@ export function settingsService({ settings, photos, logger }) {
     },
     async setLogo(buffer) {
       // The old logo file is kept because earlier invoices still show it.
-      await settings.save({ logo_key: await photos.save(buffer) });
+      await settings.save({ logo_key: await photos.saveLogo(buffer) });
       return get();
+    },
+    async removeLogo() {
+      await settings.save({ logo_key: null });
+      return get();
+    },
+    async removeSignature(user) {
+      await settings.save({ signature_key: null });
+      logger.info({ event: 'signature_removed', user_id: String(user.id) }, 'Signature removed');
+      return get();
+    },
+    async keepPictures() {
+      const saved = await settings.get();
+      await photos.copyToDatabase(saved?.logo_key);
+      await photos.copyToDatabase(saved?.signature_key);
     },
   };
 }

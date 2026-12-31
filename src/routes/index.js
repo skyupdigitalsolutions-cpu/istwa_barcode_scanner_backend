@@ -22,7 +22,8 @@ export function createRoutes({ controllers, requireAuth, photoDir, db }, limits)
   router.use('/auth', authRoutes({ controller: controllers.auth, requireAuth, limits }));
   router.use('/sarees', sareeRoutes({ controller: controllers.saree, requireAuth }));
   router.use('/barcodes', barcodeRoutes({ controller: controllers.barcode, requireAuth }));
-  router.use('/invoices', invoiceRoutes({ controller: controllers.invoice, requireAuth }));
+  router.use('/invoices', invoiceRoutes({ controller: controllers.invoice, share: controllers.shareInvoice, requireAuth, limits }));
+  router.get('/shared-invoices/:secret', limits.sharedInvoice, controllers.shareInvoice.open);
   router.use('/purchases', purchaseRoutes({ controller: controllers.purchase, requireAuth, limits }));
   router.use('/customers', customerRoutes({ controller: controllers.customer, requireAuth }));
   router.use('/follow-ups', followUpRoutes({ controller: controllers.followUp, requireAuth }));
@@ -33,6 +34,7 @@ export function createRoutes({ controllers, requireAuth, photoDir, db }, limits)
   router.use('/phone', phoneRoutes({ controller: controllers.phoneScanner, limits }));
   router.use('/users', userRoutes({ controller: controllers.user, requireAuth }));
   router.use('/photos', requireAuth, photos);
+  router.get('/photos/:key', requireAuth, controllers.photo.get);
   router.use(notFound);
   return router;
 }

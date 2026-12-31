@@ -19,6 +19,7 @@ export const indexes = {
     { key: { request_id: 1 }, name: 'request_id_unique', unique: true },
     { key: { created_at: -1 }, name: 'newest' },
     { key: { 'customer.phone': 1 }, name: 'customer_phone' },
+    { key: { share_token: 1 }, name: 'share_token_unique', unique: true, partialFilterExpression: { share_token: { $type: 'string' } } },
   ],
   purchases: [
     { key: { ref: 1 }, name: 'ref_unique', unique: true, partialFilterExpression: { ref: { $type: 'string' } } },

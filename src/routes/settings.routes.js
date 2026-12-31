@@ -11,5 +11,7 @@ export function settingsRoutes({ controller, requireAuth }) {
   router.put('/', requireRole(OWNER), validateBody(settingsSchema), controller.save);
   router.post('/logo', requireRole(OWNER), uploadPhoto, controller.setLogo);
   router.post('/signature', requireRole(OWNER), uploadPhoto, controller.setSignature);
+  router.delete('/logo', requireRole(OWNER), controller.removeLogo);
+  router.delete('/signature', requireRole(OWNER), controller.removeSignature);
   return router;
 }
