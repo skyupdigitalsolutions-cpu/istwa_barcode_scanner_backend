@@ -1,5 +1,5 @@
 import { ObjectId } from 'mongodb';
-import { withSlashes } from '#shared';
+import { withDashes } from '#shared';
 import { escapeRegex } from '../utils/escapeRegex.js';
 
 function buildFilter({ search, status, stockLimit }) {
@@ -8,7 +8,7 @@ function buildFilter({ search, status, stockLimit }) {
   if (status !== 'all') filter.active = status === 'active';
   if (search) {
     const pattern = { $regex: escapeRegex(search), $options: 'i' };
-    filter.$or = [{ name: pattern }, { sku: pattern }, { barcode: pattern }, { old_barcode: pattern }, { colour: pattern }];
+    filter.$or = [{ name: pattern }, { sku: pattern }, { barcode: { ...pattern, $regex: escapeRegex(withDashes(search)) } }, { old_barcode: pattern }, { colour: pattern }];
   }
   return filter;
 }
@@ -31,9 +31,11 @@ export function sareeRepository(db) {
     findById: (id, session) => collection.findOne({ _id: new ObjectId(id) }, { session }),
     // Stickers printed with an older barcode still work.
     findByBarcode: (barcode, session) => collection.findOne({ $or: [{ barcode }, { old_barcode: barcode }] }, { session }),
-    replaceDashes: () => collection.updateMany({ barcode: /-/ },
-      [{ $set: { barcode: { $replaceAll: { input: '$barcode', find: '-', replacement: '/' } } } }]),
-    findByCode: (code, session) => collection.findOne({ $or: [{ barcode: withSlashes(code) }, { old_barcode: code }, { sku: code }] }, { session }),
+    replaceSlashes: () => collection.updateMany({ barcode: /\// },
+      [{ $set: { barcode: { $replaceAll: { input: '$barcode', find: '/', replacement: '-' } } } }]),
+    // Capital and small letters are the same here.
+    findByNames: (names) => collection.find({ name: { $in: names }, active: true }).collation({ locale: 'en', strength: 2 }).sort({ created_at: -1 }).toArray(),
+    findByCode: (code, session) => collection.findOne({ $or: [{ barcode: withDashes(code) }, { old_barcode: code }, { sku: code }] }, { session }),
     setPrices: (id, prices, session) => collection.updateOne({ _id: new ObjectId(id) }, { $set: prices }, { session }),
     findWithOldBarcode: () => collection.find({ barcode: /^\d{10}$/, fabric: { $type: 'string' } }).sort({ created_at: 1 }).toArray(),
     replaceBarcode: (saree, barcode, session) => collection.findOneAndUpdate({ _id: saree._id, barcode: saree.barcode },

@@ -85,7 +85,7 @@ tests/
 
 ## Barcodes and stock
 
-- A barcode looks like `IST/SIL/001`: shop, fabric and a number that counts separately for each fabric
+- A barcode looks like `IST-SIL-001`: shop, fabric and a number that counts separately for each fabric
   (`src/shared/constants/barcodes.js`). It does not change after the saree is saved.
 - Sarees with an older 10-digit number get a new barcode when the server starts. The old number is kept in
   `old_barcode`, so stickers already printed still scan. Codes printed with dashes (`IST-SIL-001`) scan too.
@@ -96,7 +96,14 @@ tests/
 
 - A sale that is not fully paid has the status `pending` and a number like `SALE-00001`. Its sarees are already out of stock.
   The last payment gives it the invoice number (`src/services/invoice.service.js`).
+- A bill with a mobile number saves its customer (`src/services/customer.service.js`), once for each number. Customers of earlier bills are
+  brought in when the server starts for the first time. Follow-ups belong to a customer (`src/services/followUp.service.js`).
 - A purchase adds its pieces to the stock. Importing the same file twice does not add them twice.
+- GST is added on top of the selling price, or is inside it: "Add GST on top of the selling price" in Settings (`gst_added`). Each bill keeps its own way.
+- A saree has no GST rate. A bill takes the usual rate from Settings (`src/shared/gst/gstRate.js`), and it can be changed on the bill.
+- Invoice numbers look like `IST/2026-27/001` and start again every April (`src/utils/invoiceNumber.js`). GST allows 16 characters, so after 9,999 bills in a year the year gets shorter.
+- Scan receipt: `src/services/receipt.service.js` sends the photo or PDF to the Claude API and gives back rows to check. It needs
+  `ANTHROPIC_API_KEY`; without it only this feature is off. `RECEIPT_MODEL` is optional. Nothing is saved until the person confirms.
 - The selling price is never typed. It is the purchase price plus the margin from Settings, worked out in `src/shared/pricing/sellingPrice.js`.
 - Notes are encrypted with AES-256-GCM. The key is locked with the security code through Argon2id
   (`src/utils/lockBox.js`). The code is never saved, so a forgotten code cannot be reset.

@@ -17,6 +17,8 @@ const schema = z.object({
   PROXY_SECRET: z.string().optional().transform((value) => value || null)
     .refine((value) => !value || value.length >= 32, 'Use at least 32 random characters'),
   PHOTO_DIR: z.string().default('./photos').transform((dir) => path.resolve(dir)),
+  ANTHROPIC_API_KEY: z.string().optional().transform((value) => value?.trim() || null),
+  RECEIPT_MODEL: z.string().optional().transform((value) => value?.trim() || 'claude-sonnet-5-6'),
   FRONTEND_DIR: z.string().optional().transform((dir) => (dir ? path.resolve(dir) : null)),
 });
 
@@ -41,6 +43,7 @@ export function readConfig(source = process.env) {
     trustProxy: env.TRUST_PROXY,
     proxySecret: env.PROXY_SECRET,
     photoDir: env.PHOTO_DIR,
+    receipt: { apiKey: env.ANTHROPIC_API_KEY, model: env.RECEIPT_MODEL },
     frontendDir: env.FRONTEND_DIR,
   };
 }

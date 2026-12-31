@@ -2,6 +2,7 @@ import { AppError } from './AppError.js';
 
 const MESSAGES = {
   sku: 'This design code is already used',
+  phone: 'This mobile number is already saved for another customer',
   login: 'This login is already used',
 };
 

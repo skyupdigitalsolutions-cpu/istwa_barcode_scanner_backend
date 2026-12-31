@@ -4,7 +4,7 @@ import { rowRef } from '../utils/rowRef.js';
 
 const REF_KEYS = ['date', 'code', 'qty', 'price', 'supplier', 'invoice_no', 'note'];
 
-export function purchaseService({ runInTransaction, sarees, purchases, settings, logger }) {
+export function purchaseService({ runInTransaction, sarees, sareeService, purchases, settings, logger }) {
   // A new purchase price gives a new selling price. It stays as it is without a margin, or if it would be above the MRP.
   function newPrices(saree, cost, rules) {
     if (cost === undefined || cost === saree.purchase_price) return {};
@@ -24,9 +24,13 @@ export function purchaseService({ runInTransaction, sarees, purchases, settings,
       const message = `No saree has the code ${code}`;
       throw new AppError(422, 'VALIDATION_FAILED', message, [{ field: 'code', message }]);
     }
+    return addToStock(saree, input, user, { ref }, rules, session);
+  }
+
+  async function addToStock(saree, input, user, { ref, ...extra }, rules, session) {
     const prices = newPrices(saree, input.price, rules);
     const purchase = await purchases.insert({ ...input, saree_id: saree._id, barcode: saree.barcode, name: saree.name,
-      ...(prices.price && { old_selling_price: saree.price, new_selling_price: prices.price }), ...(ref && { ref }), created_by: user.id, created_by_name: user.name, created_at: new Date() }, session);
+      ...(prices.price && { old_selling_price: saree.price, new_selling_price: prices.price }), ...(ref && { ref }), ...extra, created_by: user.id, created_by_name: user.name, created_at: new Date() }, session);
     await sarees.changeStock(saree._id, input.qty, session);
     if (prices.purchase_price !== undefined) await sarees.setPrices(saree._id, prices, session);
     return purchase;
@@ -44,7 +48,58 @@ export function purchaseService({ runInTransaction, sarees, purchases, settings,
     }
   }
 
+  const toResult = async (purchase, session) => ({ saree: await sarees.findById(purchase.saree_id, session), qty: purchase.qty,
+    is_new: Boolean(purchase.is_new_saree), old_selling_price: purchase.old_selling_price });
+
+  // Works out every selling price before anything is saved, so one wrong row saves nothing.
+  async function priceRows(rows) {
+    const priced = [];
+    for (const [index, row] of rows.entries()) {
+      if (row.saree_id) priced.push(row);
+      else {
+        const price = await sareeService.sellingPrice({ purchase_price: row.price }).catch((error) => {
+          throw new AppError(error.status, error.code, error.message, [{ field: `rows.${index}.price`, message: error.message }]);
+        });
+        priced.push({ ...row, selling: price });
+      }
+    }
+    return priced;
+  }
+
+  async function receiveRow({ saree_id: id, name, fabric, hsn, qty, price, selling }, details, user, rules, session) {
+    const saree = id ? await sarees.findById(id, session)
+      : await sareeService.insert({ name, fabric, hsn, purchase_price: price, price: selling, stock: 0 }, user, session);
+    if (!saree) throw new AppError(409, 'NOT_FOUND', `${name} was not found in your sarees. Add it as a new saree.`);
+    const { ref, receipt_id, ...input } = details;
+    return addToStock(saree, { ...input, qty, price }, user, { ref, receipt_id, is_new_saree: !id }, rules, session);
+  }
+
   return {
+    // A whole receipt: new sarees are created, and all pieces go into stock. All of it is saved, or nothing.
+    async receive({ id, rows, ...details }, user) {
+      const priced = await priceRows(rows);
+      const { margin_rules: rules } = await settings.get();
+      return runInTransaction(async (session) => {
+        let saved = await purchases.findByReceipt(id, session);
+        if (saved.length === 0) {
+          const same = details.invoice_no && await purchases.findByInvoice(details.supplier, details.invoice_no, session);
+          if (same) {
+            const message = `Invoice ${details.invoice_no} is already in Purchases, so its pieces are already in stock`;
+            throw new AppError(409, 'RECEIPT_EXISTS', message, [{ field: 'invoice_no', message }]);
+          }
+          saved = [];
+          for (const [index, row] of priced.entries()) {
+            const ref = `${id}/${String(index).padStart(3, '0')}`;
+            saved.push(await receiveRow(row, { ...details, ref, receipt_id: id }, user, rules, session));
+          }
+          logger.info({ event: 'receipt_saved', rows: rows.length, user_id: String(user.id) }, 'Receipt saved');
+        }
+        const results = [];
+        for (const purchase of saved) results.push(await toResult(purchase, session));
+        return { results };
+      });
+    },
+
     list: (query) => purchases.list(query),
     create: (input, user) => create(input, user),
 

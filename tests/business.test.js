@@ -38,7 +38,7 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     const last = { id: randomUUID() };
     const results = await Promise.all([1, 2, 3].map(() => pay(body._id, last)));
     expect(new Set(results.map((r) => r.body.invoice_no)).size).toBe(1);
-    expect(results[0].body).toMatchObject({ status: 'active', invoice_no: expect.stringMatching(/\/00001$/) });
+    expect(results[0].body).toMatchObject({ status: 'active', invoice_no: expect.stringMatching(/^IST\/20\d\d-\d\d\/001$/) });
     expect(results[0].body.payments).toHaveLength(3);
     expect((await pay(body._id)).body.code).toBe('ALREADY_PAID');
   });
@@ -48,7 +48,7 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     for (let i = 0; i < 3; i += 1) pending.push((await staff.post('/invoices').send(sale(saree.barcode, { payments: [] }))).body);
     expect(new Set(pending.map((p) => p.sale_no)).size).toBe(3);
     const { body: paid } = await staff.post('/invoices').send(sale(saree.barcode));
-    expect(paid.invoice_no).toMatch(/\/00002$/);
+    expect(paid.invoice_no).toMatch(/\/002$/);
     expect((await staff.get('/invoices?status=pending')).body.total).toBe(3);
     const before = await stock();
     expect((await owner.post(`/invoices/${pending[0]._id}/cancel`).send({ reason: 'Not taken' })).body.status).toBe('cancelled');
@@ -104,6 +104,9 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     expect(body.pending.balance).toBe(total - paid);
     expect(body.days[0]).toMatchObject({ date: today, sales: total, collected: paid });
     expect(body.days[0].cash + body.days[0].upi + body.days[0].other).toBe(paid);
+    expect(body.sales.previous).toBe(0);
+    const tomorrow = new Date(Date.parse(today) + 864e5).toISOString().slice(0, 10);
+    expect((await owner.get(`/reports?from=${tomorrow}&to=${tomorrow}`)).body.sales).toMatchObject({ amount: 0, previous: total });
     expect(body.fabrics[0]._id).toBe('PURE SILK');
     expect(body.stock.pieces).toBe(await stock());
   });
@@ -116,6 +119,13 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     expect(after.collected.amount - before.collected.amount).toBe(old.totals.total);
     expect(after.collected.methods.unrecorded).toBe(old.totals.total);
     expect(after.pending).toEqual(before.pending);
+  });
+
+  test('HSN is optional, also in bills', async () => {
+    const { body } = await staff.post('/sarees').send({ ...silk, sku: '', hsn: '', stock: 5 });
+    expect(body.hsn).toBeNull();
+    expect((await staff.post('/invoices').send(sale(body.barcode))).status).toBe(201);
+    expect((await staff.post('/sarees').send({ ...silk, sku: '', hsn: '50' })).body.fields[0].message).toBe('HSN must be 4, 6 or 8 digits');
   });
 
   test('low stock list follows the limit in settings', async () => {
@@ -243,6 +253,6 @@ test('margins by price range', () => {
 test('tax rows show half the GST rate each', () => {
   const line = { gst_bp: 500, cgst: 10, sgst: 10, igst: 20 };
   expect(taxRows([line, line, { ...line, gst_bp: 1800 }], false).map((r) => [r.label, r.amount]))
-    .toEqual([['CGST 2.5%', 20], ['SGST 2.5%', 20], ['CGST 9%', 10], ['SGST 9%', 10]]);
-  expect(taxRows([line], true)).toEqual([{ label: 'IGST 5%', amount: 20 }]);
+    .toEqual([['CGST @ 2.5%', 20], ['SGST @ 2.5%', 20], ['CGST @ 9%', 10], ['SGST @ 9%', 10]]);
+  expect(taxRows([line], true)).toEqual([{ label: 'IGST @ 5%', amount: 20 }]);
 });

@@ -13,9 +13,9 @@ export const validators = {
   },
   sarees: {
     bsonType: 'object',
-    required: ['barcode', 'name', 'price', 'hsn', 'gst_bp', 'active', 'created_at'],
+    required: ['barcode', 'name', 'price', 'active', 'created_at'],
     properties: { barcode: { bsonType: 'string', pattern: BARCODE_PATTERN.source }, name: text,
-      price: whole, stock: whole, hsn: text, gst_bp: whole, active: { bsonType: 'bool' }, created_at: date },
+      price: whole, stock: whole, hsn: { bsonType: ['string', 'null'] }, gst_bp: { ...whole, bsonType: [...whole.bsonType, 'null'] }, active: { bsonType: 'bool' }, created_at: date },
   },
   invoices: {
     bsonType: 'object',
@@ -30,6 +30,16 @@ export const validators = {
     bsonType: 'object',
     required: ['saree_id', 'date', 'qty', 'created_at'],
     properties: { saree_id: { bsonType: 'objectId' }, date: text, qty: whole, created_at: date },
+  },
+  customers: {
+    bsonType: 'object',
+    required: ['phone', 'created_at'],
+    properties: { phone: text, name: { bsonType: ['string', 'null'] }, created_at: date },
+  },
+  follow_ups: {
+    bsonType: 'object',
+    required: ['ref', 'customer_id', 'date', 'done', 'created_at'],
+    properties: { ref: text, customer_id: { bsonType: 'objectId' }, date: text, done: { bsonType: 'bool' }, created_at: date },
   },
   notebooks: { bsonType: 'object', required: ['name', 'salt', 'locked_key', 'created_by', 'created_at'] },
   note_entries: { bsonType: 'object', required: ['notebook_id', 'locked'] },

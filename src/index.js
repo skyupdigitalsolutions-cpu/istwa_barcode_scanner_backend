@@ -15,6 +15,7 @@ async function start() {
 
   const container = createContainer({ client, db, hasTransactions, config, logger });
   await container.renewOldBarcodes();
+  await container.addOldCustomers();
   const app = createApp({ config, logger, container });
   const server = app.listen(config.port, (error) => {
     if (error) throw error;

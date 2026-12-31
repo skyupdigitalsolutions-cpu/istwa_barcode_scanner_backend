@@ -22,7 +22,7 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     const fabrics = ['Silk', 'Cotton', 'Soft silk', 'Cotton'];
     const codes = [];
     for (const fabric of fabrics) codes.push((await add({ fabric })).barcode);
-    expect(codes).toEqual(['IST/SIL/001', 'IST/COT/001', 'IST/SIL/002', 'IST/COT/002']);
+    expect(codes).toEqual(['IST-SIL-001', 'IST-COT-001', 'IST-SIL-002', 'IST-COT-002']);
   });
 
   test('fabric and stock are needed, and editing cannot change the stock', async () => {
@@ -53,7 +53,7 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     expect(results.filter((r) => r.status === 201)).toHaveLength(5);
     expect(results.filter((r) => r.body.code === 'NOT_ENOUGH_STOCK')).toHaveLength(7);
     expect(await stockOf(saree)).toBe(0);
-    const numbers = (await owner.get('/invoices?limit=5')).body.rows.map((row) => Number(row.invoice_no.slice(-5))).sort((a, b) => a - b);
+    const numbers = (await owner.get('/invoices?limit=5')).body.rows.map((row) => Number(row.invoice_no.split('/').at(-1))).sort((a, b) => a - b);
     expect(numbers.at(-1) - numbers[0]).toBe(4);
   });
 
@@ -84,19 +84,20 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     expect(await stockOf(saree)).toBe(8);
   });
 
-  test('codes saved with dashes change to slashes and keep their number, also in corrected bills', async () => {
+  test('codes saved with slashes change to dashes and keep their number, also in corrected bills', async () => {
     const saree = await add({ stock: 5, fabric: 'Crepe' });
     const { body: old } = await bill(saree.barcode, 1);
     const { ObjectId } = await import('mongodb');
-    const dashes = { $set: { barcode: 'IST-CRE-001' } };
+    const slashes = { $set: { barcode: 'IST/CRE/001' } };
     await server.db.command({ collMod: 'sarees', validationLevel: 'off' });
-    await server.db.collection('sarees').updateOne({ _id: new ObjectId(saree._id) }, dashes);
+    await server.db.collection('sarees').updateOne({ _id: new ObjectId(saree._id) }, slashes);
     await server.db.command({ collMod: 'sarees', validationLevel: 'strict' });
-    await server.db.collection('invoices').updateOne({ _id: new ObjectId(old._id) }, { $set: { 'lines.0.barcode': 'IST-CRE-001' } });
+    await server.db.collection('invoices').updateOne({ _id: new ObjectId(old._id) }, { $set: { 'lines.0.barcode': 'IST/CRE/001' } });
     await server.container().renewOldBarcodes();
-    expect((await owner.get('/sarees/barcode/IST-CRE-001')).body).toMatchObject({ _id: saree._id, barcode: 'IST/CRE/001' });
+    expect((await owner.get(`/sarees/barcode/${encodeURIComponent('IST/CRE/001')}`)).body).toMatchObject({ _id: saree._id, barcode: 'IST-CRE-001' });
+    expect((await owner.get('/sarees?search=ist/cre')).body.total).toBe(1);
     await owner.put(`/sarees/${saree._id}`).send(silkEdit({ sku: '', purchase_price: 300000 }));
-    expect((await bill('IST-CRE-001', 2, { replaces: old._id })).body.totals.total).toBe(500000);
+    expect((await bill('IST/CRE/001', 2, { replaces: old._id })).body.totals.total).toBe(500000);
     expect(await stockOf(saree)).toBe(3);
   });
 
@@ -110,7 +111,7 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     await server.container().renewOldBarcodes();
     const found = async (code) => (await owner.get(`/sarees/barcode/${encodeURIComponent(code)}`)).body;
     const renewed = await found('1000000001');
-    expect(renewed.barcode).toBe('IST/COT/003');
+    expect(renewed.barcode).toBe('IST-COT-003');
     expect((await found('ist-cot-003'))._id).toBe(renewed._id);
 
     // No stock number yet: it can be sold, and cancelling an older bill adds nothing.
@@ -122,6 +123,6 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     const plain = await found('1000000002');
     expect(plain.barcode).toBe('1000000002');
     const filled = (await owner.put(`/sarees/${plain._id}`).send(silkEdit({ sku: '', fabric: 'Linen' }))).body;
-    expect(filled.barcode).toBe('IST/LIN/001');
+    expect(filled.barcode).toBe('IST-LIN-001');
   });
 });

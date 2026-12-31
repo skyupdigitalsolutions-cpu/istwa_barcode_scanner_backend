@@ -1,0 +1,179 @@
+import { randomUUID } from 'node:crypto';
+import sharp from 'sharp';
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
+import { gstRateFor, indianToday, settingsSchema } from '#shared';
+import { invoiceNumber } from '../src/utils/invoiceNumber.js';
+import { sale, shop, silk, startServer } from './helpers.js';
+
+const today = indianToday();
+// What the AI service answers for the Reena Tex invoice.
+const line = (name, pieces, price, fabric = '') => ({ name, fabric, hsn: '540752', pieces, price });
+const answer = { supplier: 'REENA TEX', invoice_no: '26-27/472', date: '2026-12-26', gst_percent: 5, total_pieces: 68, amount_before_gst: 39220,
+  rows: [line('Kubru Chceked', 13, 570), line('Maha Pattu', 17, 520, 'Silk'), line('Kubru Pattu', 5, 390, 'Silk'), line('Tissue Pick', 5, 820, 'Tissue'),
+    line('Rapier Soft Silks', 6, 720, 'Silk'), line('Rapier Soft Silks', 2, 720, 'Silk'), line('Riya Soft', 8, 600), line('Maha Checked', 6, 570), line('Soft Silk', 6, 490, 'Silk')] };
+const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
+const says = (value) => reply({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(value) }] });
+
+describe.each([['replica set', false], ['normal MongoDB on one computer', true]])('receipts: %s', (_name, single) => {
+  let server;
+  let owner;
+  let photo;
+
+  beforeAll(async () => {
+    server = await startServer({ single, receipt: { apiKey: 'sk-test', model: 'test-model' } });
+    await server.addUser('owner@shop.test', 'owner');
+    owner = await server.signIn('owner@shop.test');
+    await owner.put('/settings').send(shop);
+    photo = await sharp({ create: { width: 3000, height: 4000, channels: 3, background: '#fff' } }).jpeg().toBuffer();
+  }, 60000);
+  afterAll(() => server?.stop());
+  afterEach(() => vi.unstubAllGlobals());
+
+  const read = (file = photo) => owner.post('/purchases/receipt').attach('receipt', file, 'bill.jpg');
+  const stub = (result) => {
+    const fake = vi.fn(async () => (result instanceof Error ? Promise.reject(result) : result));
+    vi.stubGlobal('fetch', fake);
+    return fake;
+  };
+  const row = (extra) => ({ name: 'Maha Pattu', fabric: 'Silk', hsn: '540752', qty: 17, price: 52000, ...extra });
+  const receive = (extra) => owner.post('/purchases/receive').send({ id: randomUUID(), date: today, supplier: 'REENA TEX', invoice_no: randomUUID(), rows: [row()], ...extra });
+
+  test('a receipt becomes rows in our own form, and nothing is saved yet', async () => {
+    const fake = stub(says(answer));
+    const { body } = await read();
+    expect(body).toMatchObject({ supplier: 'REENA TEX', invoice_no: '26-27/472', date: '2026-12-26', gst_percent: 5, total_pieces: 68, amount: 3922000 });
+    expect(body.rows).toHaveLength(8);
+    expect(body.rows[4]).toMatchObject({ name: 'Rapier Soft Silks', qty: 8, price: 72000, lines: 2, saree: null });
+    expect(body.rows.reduce((sum, r) => sum + r.qty * r.price, 0)).toBe(body.amount);
+    expect(await server.db.collection('sarees').countDocuments()).toBe(0);
+    const [url, { headers, body: sent }] = fake.mock.calls[0];
+    expect(url).toBe('https://api.anthropic.com/v1/messages');
+    expect(headers.authorization).toBe('Bearer sk-test');
+    const [image] = JSON.parse(sent).messages[0].content;
+    expect((await sharp(Buffer.from(image.source.data, 'base64')).metadata()).height).toBe(2400);
+  });
+
+  test('a PDF is sent as a PDF, other files are refused', async () => {
+    const fake = stub(says(answer));
+    expect((await read(Buffer.from('%PDF-1.7 test'))).status).toBe(200);
+    expect(JSON.parse(fake.mock.calls[0][1].body).messages[0].content[0].type).toBe('document');
+    expect((await read(Buffer.from('<svg onload="x"/>'))).status).toBe(422);
+    expect((await owner.post('/purchases/receipt')).status).toBe(422);
+  });
+
+  test('unclear values stay empty instead of being guessed', async () => {
+    stub(says({ ...answer, date: '2999-01-01', gst_percent: 0, total_pieces: 0, amount_before_gst: 0, rows: [line('X', 2.5, 0), { ...line('', 0, 0) }, { ...line('Y', 1, 10), hsn: '12' }] }));
+    const { body } = await read();
+    expect(body).toMatchObject({ date: '', total_pieces: null, amount: null });
+    expect(body.rows).toMatchObject([{ name: 'X', qty: null, price: null }, { name: 'Y', hsn: '' }]);
+  });
+
+  test('problems of the AI service have clear messages and never show the key', async () => {
+    const check = async (result, code) => {
+      stub(result);
+      const { body } = await read();
+      expect(body.code).toBe(code);
+      expect(JSON.stringify(body)).not.toMatch(/sk-test/);
+    };
+    await check(reply({ error: { type: 'authentication_error', message: 'invalid' } }, 401), 'RECEIPT_KEY_WRONG');
+    await check(reply({ error: { type: 'rate_limit_error' } }, 429), 'RECEIPT_SERVICE_BUSY');
+    await check(reply({ error: { type: 'invalid_request_error' } }, 400), 'RECEIPT_SERVICE_FAILED');
+    await check(new Error('network'), 'RECEIPT_SERVICE_BUSY');
+    await check(says({ ...answer, rows: [] }), 'RECEIPT_NOT_READ');
+    await check(reply({ stop_reason: 'refusal', content: [] }), 'RECEIPT_NOT_READ');
+    await check(reply({ stop_reason: 'end_turn', content: [{ type: 'text', text: '{"rows"' }] }), 'RECEIPT_NOT_READ');
+  });
+
+  test('saving creates sarees with barcode, price and stock, and adds to sarees that exist', async () => {
+    const { body } = await receive({ rows: [row(), row({ name: 'Riya', fabric: 'Cotton', hsn: '', qty: 8, price: 60000 })] });
+    expect(body.results.map((r) => [r.saree.barcode, r.saree.stock, r.saree.price, r.is_new])).toEqual([['IST-SIL-001', 17, 52000, true], ['IST-COT-001', 8, 60000, true]]);
+
+    stub(says(answer));
+    const found = (await read()).body.rows[1].saree;
+    expect(found.barcode).toBe('IST-SIL-001');
+    const second = (await receive({ rows: [row({ saree_id: found._id, fabric: '', qty: 3, price: 55000 })] })).body.results[0];
+    expect(second).toMatchObject({ is_new: false, qty: 3, old_selling_price: 52000, saree: { stock: 20, price: 55000, purchase_price: 55000 } });
+    expect((await owner.get('/purchases')).body.total).toBe(3);
+  });
+
+  test('the same receipt is never added twice', async () => {
+    const request = { id: randomUUID(), invoice_no: 'A-1', rows: [row({ name: 'Once' })] };
+    const results = await Promise.all([1, 2, 3].map(() => receive(request)));
+    expect(new Set(results.map((r) => r.body.results?.[0].saree.stock))).toEqual(new Set([17]));
+    const again = await receive({ ...request, id: randomUUID(), supplier: 'reena tex', invoice_no: 'a-1' });
+    expect(again.body).toMatchObject({ code: 'RECEIPT_EXISTS', fields: [{ field: 'invoice_no' }] });
+    expect((await receive({ ...request, id: randomUUID(), supplier: 'Other' })).status).toBe(201);
+  });
+
+  test('one wrong row saves nothing', async () => {
+    await owner.put('/settings').send({ ...shop, margin_rules: [{ from: 0, to: 100000, type: 'percent', value: 4000 }] });
+    const before = await server.db.collection('sarees').countDocuments();
+    const refused = await receive({ rows: [row({ name: 'Good' }), row({ name: 'No margin', price: 900000 })] });
+    expect(refused.body.fields[0].field).toBe('rows.1.price');
+    expect((await receive({ rows: [row({ fabric: '' })] })).body.fields[0]).toEqual({ field: 'rows.0.fabric', message: 'Enter the fabric, for the barcode' });
+    expect(await server.db.collection('sarees').countDocuments()).toBe(before);
+    await owner.put('/settings').send(shop);
+  });
+
+  test('a bill takes its GST rate from settings, and another rate can be chosen', async () => {
+    const { body: saree } = await owner.post('/sarees').send({ ...silk, sku: '' });
+    expect(saree.gst_bp).toBeUndefined();
+    const lineOf = async (gst) => (await owner.post('/invoices').send(sale(saree.barcode, { items: [{ barcode: saree.barcode, qty: 1, discount: 0, gst_bp: gst }] }))).body;
+    expect((await lineOf()).lines[0].gst_bp).toBe(500);
+    expect((await lineOf(1800)).lines[0].gst_bp).toBe(1800);
+    expect((await lineOf(1200)).message).toMatch(/GST rate/);
+    await owner.put('/settings').send({ ...shop, default_gst_bp: 1800 });
+    expect((await lineOf()).lines[0].gst_bp).toBe(1800);
+    await owner.put('/settings').send({ ...shop, default_gst_bp: 500 });
+    expect((await owner.post('/sarees').send({ ...silk, sku: '', gst_bp: 500 })).status).toBe(422);
+  });
+});
+
+test('GST is added on top of the price, and old bills stay as they were', async () => {
+  const server = await startServer();
+  await server.addUser('owner@shop.test', 'owner');
+  const owner = await server.signIn('owner@shop.test');
+  const usual = { ...shop, gst_added: undefined };
+  await owner.put('/settings').send(shop);
+  const { body: saree } = await owner.post('/sarees').send({ ...silk, purchase_price: 101500 });
+  const item = { barcode: saree.barcode, qty: 1, discount: 0 };
+  const { body: before } = await owner.post('/invoices').send(sale('', { items: [item], expected_total: 101500 }));
+
+  await owner.put('/settings').send({ ...usual, website: 'www.istwa.in', email: 'contact@istwa.in' });
+  const { body } = await owner.post('/invoices').send(sale('', { items: [item], round_off: false, expected_total: 106576 }));
+  expect(body).toMatchObject({ gst_added: true, totals: { taxable: 101500, cgst: 2538, sgst: 2538, total: 106576 }, shop: { website: 'www.istwa.in', email: 'contact@istwa.in' } });
+  expect((await owner.post('/invoices').send(sale('', { items: [item], expected_total: 101500 }))).body.code).toBe('PRICE_CHANGED');
+
+  const { body: corrected } = await owner.post('/invoices').send(sale('', { items: [{ ...item, qty: 2 }], replaces: before._id, expected_total: 203000 }));
+  expect(corrected).toMatchObject({ gst_added: false, totals: { total: 203000 } });
+  const { body: report } = await owner.get(`/reports?from=${today}&to=${today}`);
+  expect(report.sarees[0].amount).toBe(309576);
+  expect(report.sales.amount).toBe(309576);
+  expect((await owner.put('/settings').send({ ...shop, website: 'javascript:alert(1)' })).status).toBe(422);
+  await server.stop();
+}, 60000);
+
+test('without a key, scanning says how to set it up', async () => {
+  const server = await startServer();
+  await server.addUser('owner@shop.test', 'owner');
+  const owner = await server.signIn('owner@shop.test');
+  expect((await owner.post('/purchases/receipt').attach('receipt', Buffer.from('%PDF-'), 'a.pdf')).body.code).toBe('RECEIPT_NOT_SET_UP');
+  await server.stop();
+}, 60000);
+
+test('invoice numbers never get longer than GST allows', () => {
+  expect(invoiceNumber('IST', '26-27', 1)).toBe('IST/2026-27/001');
+  expect(invoiceNumber('IST', '26-27', 9999)).toBe('IST/2026-27/9999');
+  expect(invoiceNumber('IST', '26-27', 10000)).toBe('IST/26-27/10000');
+  expect(invoiceNumber('ISTW', '26-27', 1000)).toBe('ISTW/26-27/1000');
+});
+
+test('the GST rate of a bill', () => {
+  const rates = { gst_rates: [500, 1800], default_gst_bp: 500 };
+  expect(gstRateFor({}, rates)).toBe(500);
+  expect(gstRateFor({ gst_bp: 1800 }, rates)).toBe(1800);
+  expect(gstRateFor({ gst_bp: 1200 }, rates)).toBe(500);
+  expect(gstRateFor({ gst_bp: 1200, fixed: true }, rates)).toBe(1200);
+  expect(gstRateFor({}, { gst_rates: [1800], default_gst_bp: 500 })).toBe(1800);
+  expect(settingsSchema.safeParse({ ...shop, default_gst_bp: 1200 }).error.issues[0].path).toEqual(['default_gst_bp']);
+});

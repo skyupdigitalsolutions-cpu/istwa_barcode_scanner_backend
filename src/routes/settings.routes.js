@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { OWNER, settingsSchema } from '#shared';
 import { requireRole } from '../middleware/requireRole.js';
-import { uploadPhoto } from '../middleware/uploadPhoto.js';
+import { uploadPhoto } from '../middleware/uploadFile.js';
 import { validateBody } from '../middleware/validate.js';
 
 export function settingsRoutes({ controller, requireAuth }) {

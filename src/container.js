@@ -1,5 +1,7 @@
 import { authController } from './controllers/auth.controller.js';
 import { barcodeController } from './controllers/barcode.controller.js';
+import { customerController } from './controllers/customer.controller.js';
+import { followUpController } from './controllers/followUp.controller.js';
 import { invoiceController } from './controllers/invoice.controller.js';
 import { notebookController } from './controllers/notebook.controller.js';
 import { phoneScannerController } from './controllers/phoneScanner.controller.js';
@@ -10,6 +12,8 @@ import { settingsController } from './controllers/settings.controller.js';
 import { userController } from './controllers/user.controller.js';
 import { requireAuth } from './middleware/requireAuth.js';
 import { counterRepository } from './repositories/counter.repository.js';
+import { customerRepository } from './repositories/customer.repository.js';
+import { followUpRepository } from './repositories/followUp.repository.js';
 import { invoiceRepository } from './repositories/invoice.repository.js';
 import { notebookRepository } from './repositories/notebook.repository.js';
 import { purchaseRepository } from './repositories/purchase.repository.js';
@@ -19,11 +23,14 @@ import { settingsRepository } from './repositories/settings.repository.js';
 import { userRepository } from './repositories/user.repository.js';
 import { authService as createAuthService } from './services/auth.service.js';
 import { barcodeService as createBarcodeService } from './services/barcode.service.js';
+import { customerService as createCustomerService } from './services/customer.service.js';
+import { followUpService as createFollowUpService } from './services/followUp.service.js';
 import { invoiceService as createInvoiceService } from './services/invoice.service.js';
 import { notebookService } from './services/notebook.service.js';
 import { phoneScannerService } from './services/phoneScanner.service.js';
 import { photoService } from './services/photo.service.js';
 import { purchaseService } from './services/purchase.service.js';
+import { receiptService } from './services/receipt.service.js';
 import { reportService } from './services/report.service.js';
 import { sareeService as createSareeService } from './services/saree.service.js';
 import { settingsService as createSettingsService } from './services/settings.service.js';
@@ -43,11 +50,15 @@ export function createContainer({ client, db, hasTransactions, config, logger })
   const invoices = invoiceRepository(db);
   const counters = counterRepository(db);
   const users = userRepository(db);
+  const customers = customerRepository(db);
+  const followUps = followUpRepository(db);
 
   const settingsService = createSettingsService({ settings: settingsRepository(db), photos, logger });
   const sareeService = createSareeService({ runInTransaction, sarees, counters, settings: settingsService, photos, logger });
+  const customerService = createCustomerService({ customers, followUps, invoices, logger });
+  const followUpService = createFollowUpService({ followUps, customers, customerService, invoices });
   const invoiceService = createInvoiceService({ runInTransaction, sarees, invoices, counters,
-    settings: settingsService, stock: stockService({ sarees }), logger });
+    settings: settingsService, stock: stockService({ sarees }), followUps: followUpService, logger });
   const authService = createAuthService({ users, tokens, logger });
   const userService = createUserService({ runInTransaction, users, counters, logger });
 
@@ -56,16 +67,22 @@ export function createContainer({ client, db, hasTransactions, config, logger })
 
   return {
     db,
+    addOldCustomers: customerService.addFromOldBills,
     renewOldBarcodes: sareeService.renewOldBarcodes,
     photoDir: config.photoDir,
     requireAuth: requireAuth({ tokens, users }),
     controllers: {
       auth: authController({ authService, secureCookie: config.secureCookie }),
       barcode: barcodeController({ barcodeService }),
+      customer: customerController({ customerService }),
+      followUp: followUpController({ followUpService }),
       invoice: invoiceController({ invoiceService }),
       notebook: notebookController({ notebookService: notebookService({ notebooks: notebookRepository(db), logger }) }),
       phoneScanner: phoneScannerController({ phoneScanner, barcodeService }),
-      purchase: purchaseController({ purchaseService: purchaseService({ runInTransaction, sarees, purchases: purchaseRepository(db), settings: settingsService, logger }) }),
+      purchase: purchaseController({ 
+        purchaseService: purchaseService({ runInTransaction, sarees, sareeService, purchases: purchaseRepository(db), settings: settingsService, logger }),
+        receiptService: receiptService({ ...config.receipt, sarees, logger }),
+      }),
       report: reportController({ reportService: reportService({ reports: reportRepository(db), settings: settingsService }) }),
       saree: sareeController({ sareeService }),
       settings: settingsController({ settingsService }),

@@ -5,19 +5,19 @@ import { duplicateError } from '../utils/duplicateError.js';
 import { emptyAsNull } from '../utils/emptyAsNull.js';
 import { rowRef } from '../utils/rowRef.js';
 
-const OPTIONAL = ['sku', 'mrp', 'colour', 'purchase_price'];
+const OPTIONAL = ['sku', 'hsn', 'mrp', 'colour', 'purchase_price'];
 const fieldError = (field, message) => new AppError(422, 'VALIDATION_FAILED', message, [{ field, message }]);
 
 const notFound = () => new AppError(404, 'NOT_FOUND',
   'This saree was not found. It may have been changed; refresh the list.');
 
-const REF_KEYS = ['name', 'sku', 'purchase_price', 'mrp', 'hsn', 'gst_bp', 'fabric', 'colour'];
+const REF_KEYS = ['name', 'sku', 'purchase_price', 'mrp', 'hsn', 'fabric', 'colour'];
 
 export function sareeService({ runInTransaction, sarees, counters, settings, photos, logger }) {
   async function nextBarcode(fabric, session) {
     const code = fabricCode(fabric);
     const seq = await counters.next(`barcode:${code}`, session);
-    return `${BARCODE_PREFIX}/${code}/${String(seq).padStart(3, '0')}`;
+    return `${BARCODE_PREFIX}-${code}-${String(seq).padStart(3, '0')}`;
   }
 
   const renewBarcode = (saree) => runInTransaction(async (session) =>
@@ -35,12 +35,6 @@ export function sareeService({ runInTransaction, sarees, counters, settings, pho
     return price;
   }
 
-  async function checkGstRate(rate) {
-    const { gst_rates: rates } = await settings.get();
-    if (rates.includes(rate)) return;
-    throw fieldError('gst_bp', 'Choose a GST rate from the list in Settings');
-  }
-
   async function change(id, values) {
     const saree = await sarees.update(id, values);
     if (!saree) throw notFound();
@@ -48,13 +42,14 @@ export function sareeService({ runInTransaction, sarees, counters, settings, pho
   }
 
   async function create(input, user, extra = {}) {
-    await checkGstRate(input.gst_bp);
     const price = await sellingPrice(input);
-    return runInTransaction(async (session) => {
-      const now = new Date();
-      return sarees.insert({ barcode: await nextBarcode(input.fabric, session), ...emptyAsNull(OPTIONAL, input), price, ...extra,
-        photo_key: null, active: true, created_by: user.id, created_at: now, updated_at: now }, session);
-    });
+    return runInTransaction((session) => insert({ ...input, ...extra, price }, user, session));
+  }
+
+  async function insert(values, user, session) {
+    const now = new Date();
+    return sarees.insert({ barcode: await nextBarcode(values.fabric, session), ...emptyAsNull(OPTIONAL, values),
+      photo_key: null, active: true, created_by: user.id, created_at: now, updated_at: now }, session);
   }
 
   async function importOne(row, user) {
@@ -87,6 +82,9 @@ export function sareeService({ runInTransaction, sarees, counters, settings, pho
     findForSale: async (barcode) => assertForSale(await sarees.findByBarcode(barcode), barcode),
 
     create,
+    // For a receipt, where many sarees are saved together.
+    insert,
+    sellingPrice,
 
     // Every row gets its own answer, so one problem does not stop the others.
     async importMany(rows, user) {
@@ -96,7 +94,6 @@ export function sareeService({ runInTransaction, sarees, counters, settings, pho
     },
 
     async update(id, input) {
-      await checkGstRate(input.gst_bp);
       const price = await sellingPrice(input, await this.get(id));
       const saree = await change(id, { ...emptyAsNull(OPTIONAL, input), price });
       return isOldBarcode(saree.barcode) ? renewBarcode(saree) : saree;
@@ -104,7 +101,7 @@ export function sareeService({ runInTransaction, sarees, counters, settings, pho
 
     // Runs when the server starts. Sarees without a usable fabric get their new barcode when the fabric is filled in.
     async renewOldBarcodes() {
-      await sarees.replaceDashes();
+      await sarees.replaceSlashes();
       const old = (await sarees.findWithOldBarcode()).filter((saree) => fabricCode(saree.fabric));
       for (const saree of old) await renewBarcode(saree);
       if (old.length > 0) logger.info(`${old.length} sarees got a new barcode. Their old stickers still work.`);

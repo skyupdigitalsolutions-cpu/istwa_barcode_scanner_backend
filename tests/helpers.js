@@ -18,19 +18,20 @@ export const PASSWORD = 'correct horse battery';
 const NO_MARGIN = [{ from: 0, type: 'amount', value: 0 }];
 export const shop = { name: 'ISTWA Saree', address: '1 Main Road, Pune', gstin: '27AAPFU0939F1ZV',
   state_code: '27', invoice_prefix: 'IST', gst_rates: [500, 1800], max_discount_bp: 1000,
-  label_size: 'md', invoice_paper: 'a4', margin_rules: NO_MARGIN };
-export const silk = { name: 'Kanchipuram Silk', sku: 'KS-1', purchase_price: 250000, hsn: '5007', gst_bp: 500, fabric: 'Pure silk', stock: 1000 };
+  // The tests use prices with GST inside, except where they say otherwise.
+  gst_added: false, label_size: 'md', invoice_paper: 'a4', margin_rules: NO_MARGIN };
+export const silk = { name: 'Kanchipuram Silk', sku: 'KS-1', purchase_price: 250000, hsn: '5007', fabric: 'Pure silk', stock: 1000 };
 // Editing a saree does not change its stock.
 export const silkEdit = (extra) => ({ ...silk, ...extra, stock: undefined });
 
-export async function startServer({ single = false } = {}) {
+export async function startServer({ single = false, receipt = {} } = {}) {
   const mongo = single ? await MongoMemoryServer.create()
     : await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   const { client, db, hasTransactions } = await connectDatabase({ mongoUri: mongo.getUri(), dbName: 'test' });
   await prepareDatabase(db);
   await db.collection('settings').insertOne({ _id: 'shop', margin_rules: NO_MARGIN }, { bypassDocumentValidation: true });
   const config = { env: 'production', jwtSecret: 'x'.repeat(40), appOrigin: ORIGIN, secureCookie: true, trustProxy: 1,
-    photoDir: await mkdtemp(path.join(os.tmpdir(), 'istwa-')), frontendDir: null };
+    photoDir: await mkdtemp(path.join(os.tmpdir(), 'istwa-')), frontendDir: null, receipt };
   const logger = createLogger('test');
   const container = () => createContainer({ client, db, hasTransactions, config, logger });
   const build = () => createApp({ config, logger, container: container() });

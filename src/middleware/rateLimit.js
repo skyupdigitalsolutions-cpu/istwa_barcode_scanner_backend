@@ -26,6 +26,8 @@ export const createLimits = () => ({
     createLimit({ windowMs: 15 * MINUTE, limit: 8, skipSuccessfulRequests: true }),
     createLimit({ windowMs: 15 * MINUTE, limit: 40, skipSuccessfulRequests: true, keyGenerator: () => 'all' }),
   ],
+  // Every receipt costs money at the AI service.
+  receipt: createLimit({ windowMs: 60 * MINUTE, limit: 40, keyGenerator: (req) => String(req.user.id) }),
   // Wrong notebook codes: per person and notebook.
   notebook: createLimit({ windowMs: 15 * MINUTE, limit: 8, skipSuccessfulRequests: true,
     keyGenerator: (req) => `${req.user.id}|${req.params.id}` }),

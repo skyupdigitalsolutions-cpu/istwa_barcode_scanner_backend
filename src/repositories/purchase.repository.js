@@ -15,6 +15,9 @@ export function purchaseRepository(db) {
     },
     findById: (id, session) => collection.findOne({ _id: new ObjectId(id) }, { session }),
     findByRef: (ref) => collection.findOne({ ref }),
+    findByReceipt: (id, session) => collection.find({ receipt_id: id }, { session }).sort({ ref: 1 }).toArray(),
+    findByInvoice: (supplier, invoiceNo, session) => collection.findOne({ supplier: supplier ?? null, invoice_no: invoiceNo },
+      { session, collation: { locale: 'en', strength: 2 } }),
     async insert(purchase, session) {
       await collection.insertOne(purchase, { session });
       return purchase;

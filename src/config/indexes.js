@@ -23,6 +23,16 @@ export const indexes = {
   purchases: [
     { key: { ref: 1 }, name: 'ref_unique', unique: true, partialFilterExpression: { ref: { $type: 'string' } } },
     { key: { date: -1, created_at: -1 }, name: 'newest' },
+    { key: { receipt_id: 1 }, name: 'receipt', partialFilterExpression: { receipt_id: { $type: 'string' } } },
+  ],
+  customers: [
+    { key: { phone: 1 }, name: 'phone_unique', unique: true },
+    { key: { updated_at: -1 }, name: 'newest' },
+  ],
+  follow_ups: [
+    { key: { ref: 1 }, name: 'ref_unique', unique: true },
+    { key: { done: 1, date: 1 }, name: 'open_date' },
+    { key: { customer_id: 1 }, name: 'customer' },
   ],
   note_entries: [{ key: { notebook_id: 1 }, name: 'notebook' }],
 };

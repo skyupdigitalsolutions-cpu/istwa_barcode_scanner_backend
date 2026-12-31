@@ -37,6 +37,20 @@ export function invoiceRepository(db) {
       ]);
       return { rows, total };
     },
+    // Bills and money of each mobile number. Cancelled bills do not count.
+    summaries: (phones) => collection.aggregate([
+      { $match: { 'customer.phone': { $in: phones }, status: { $ne: 'cancelled' } } },
+      { $group: { _id: '$customer.phone', bills: { $sum: 1 }, total: { $sum: '$totals.total' }, last_at: { $max: '$created_at' },
+        pending: { $sum: { $cond: [{ $eq: ['$status', 'pending'] }, { $subtract: ['$totals.total', { $sum: '$payments.amount' }] }, 0] } } } },
+    ]).toArray(),
+    listByPhones: (phones, limit) => collection.find({ 'customer.phone': { $in: phones } }, { projection: { lines: 0, shop: 0 } })
+      .sort({ created_at: -1, _id: -1 }).limit(limit).toArray(),
+    // The newest details of every mobile number on earlier bills.
+    latestCustomers: () => collection.aggregate([
+      { $match: { 'customer.phone': { $type: 'string' }, status: { $ne: 'cancelled' } } },
+      { $sort: { created_at: -1 } },
+      { $group: { _id: '$customer.phone', customer: { $first: '$customer' }, first_at: { $last: '$created_at' }, last_at: { $first: '$created_at' } } },
+    ], { allowDiskUse: true }).toArray(),
     // Keeps the earlier details, so every change can be checked later.
     changeCustomer: (id, customer, note) => collection.findOneAndUpdate(
       { _id: new ObjectId(id), status: { $ne: 'cancelled' } },

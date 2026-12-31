@@ -1,4 +1,11 @@
 const OWN_COLUMN = ['cash', 'upi'];
+const DAY = 24 * 60 * 60 * 1000;
+const shift = (day, days) => new Date(Date.parse(day) + days * DAY).toISOString().slice(0, 10);
+// The same number of days, just before the chosen ones.
+function previousRange({ from, to }) {
+  const days = (Date.parse(to) - Date.parse(from)) / DAY + 1;
+  return { from: shift(from, -days), to: shift(to, -days) };
+}
 const sum = (rows, key) => rows.reduce((total, row) => total + row[key], 0);
 const plain = ([row], empty) => ({ ...(row ?? empty), _id: undefined });
 
@@ -6,9 +13,9 @@ export function reportService({ reports, settings }) {
   return {
     async create(range) {
       const { low_stock_limit: limit } = await settings.get();
-      const [sales, collections, topSarees, fabrics, pending, purchases, stock] = await Promise.all([
+      const [sales, collections, topSarees, fabrics, pending, purchases, stock, earlier] = await Promise.all([
         reports.salesByDay(range), reports.collectionsByDay(range), reports.bySaree(range), reports.byFabric(range),
-        reports.pending(), reports.purchases(range), reports.stock(limit)]);
+        reports.pending(), reports.purchases(range), reports.stock(limit), reports.salesByDay(previousRange(range))]);
 
       const days = new Map();
       const dayRow = (date) => {
@@ -25,7 +32,7 @@ export function reportService({ reports, settings }) {
       }
 
       return {
-        sales: { amount: sum(sales, 'sales'), bills: sum(sales, 'bills'), pieces: sum(sales, 'pieces') },
+        sales: { amount: sum(sales, 'sales'), bills: sum(sales, 'bills'), pieces: sum(sales, 'pieces'), previous: sum(earlier, 'sales') },
         collected: { amount: sum(collections, 'amount'), methods },
         pending: plain(pending, { bills: 0, balance: 0 }),
         purchases: plain(purchases, { pieces: 0, amount: 0 }),

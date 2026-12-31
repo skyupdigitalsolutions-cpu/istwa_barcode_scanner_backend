@@ -3,6 +3,8 @@ import { endOfIndianDay, startOfIndianDay } from '../utils/indianDay.js';
 
 const dayOf = (field) => ({ $dateToString: { date: field, format: '%Y-%m-%d', timezone: 'Asia/Kolkata' } });
 const TOP = 10;
+// What the customer paid for a line, with GST.
+const LINE_TOTAL = { $add: ['$lines.taxable', '$lines.cgst', '$lines.sgst', '$lines.igst'] };
 
 export function reportRepository(db) {
   const run = (name, steps) => db.collection(name).aggregate(steps).toArray();
@@ -23,13 +25,13 @@ export function reportRepository(db) {
       { $match: { '_id.day': { $gte: from, $lte: to } } }]),
 
     bySaree: (range) => run('invoices', [soldBetween(range), { $unwind: '$lines' },
-      { $group: { _id: '$lines.saree_id', name: { $last: '$lines.name' }, pieces: { $sum: '$lines.qty' }, amount: { $sum: '$lines.amount' } } },
+      { $group: { _id: '$lines.saree_id', name: { $last: '$lines.name' }, pieces: { $sum: '$lines.qty' }, amount: { $sum: LINE_TOTAL } } },
       { $sort: { pieces: -1, amount: -1, _id: 1 } }, { $limit: TOP }]),
 
     byFabric: (range) => run('invoices', [soldBetween(range), { $unwind: '$lines' },
       { $lookup: { from: 'sarees', localField: 'lines.saree_id', foreignField: '_id', as: 'saree' } },
       { $group: { _id: { $toUpper: { $trim: { input: { $ifNull: [{ $first: '$saree.fabric' }, 'Not set'] } } } },
-        pieces: { $sum: '$lines.qty' }, amount: { $sum: '$lines.amount' } } },
+        pieces: { $sum: '$lines.qty' }, amount: { $sum: LINE_TOTAL } } },
       { $sort: { amount: -1, _id: 1 } }]),
 
     pending: () => run('invoices', [{ $match: { status: 'pending' } },

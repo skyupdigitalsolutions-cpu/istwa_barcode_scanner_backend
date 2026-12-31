@@ -21,7 +21,7 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
 
   test('invoices need shop settings first', async () => {
     const saree = (await staff.post('/sarees').send(silk)).body;
-    expect(saree.barcode).toBe('IST/SIL/001');
+    expect(saree.barcode).toBe('IST-SIL-001');
     ({ barcode, _id: sareeId } = saree);
     expect((await staff.post('/invoices').send(sale(barcode))).body.code).toBe('SETTINGS_REQUIRED');
     expect((await owner.put('/settings').send(shop)).body.configured).toBe(true);
@@ -46,7 +46,7 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
 
   test('import adds rows, skips repeats and reports problems one by one', async () => {
     const rows = [{ ...silk, name: 'Import A', sku: 'IMP-1' }, { ...silk, name: 'Import B', sku: '' },
-      { ...silk, name: 'Used code' }, { ...silk, name: 'Bad GST', sku: 'IMP-2', gst_bp: 1200 }];
+      { ...silk, name: 'Used code' }, { ...silk, name: 'MRP too low', sku: 'IMP-2', mrp: 100 }];
     const first = (await staff.post('/sarees/import').send({ rows })).body.results;
     expect(first.map((r) => r.status)).toEqual(['added', 'added', 'problem', 'problem']);
     expect(first[2].message).toBe('This design code is already used');
@@ -57,8 +57,10 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     expect((await staff.post('/sarees/import').send({ rows: [{ name: { $ne: 1 } }] })).status).toBe(422);
   });
 
-  test('GST rate must be in settings', async () => {
-    expect((await staff.post('/sarees').send({ ...silk, sku: 'X', gst_bp: 1200 })).body.fields[0].field).toBe('gst_bp');
+  test('a saree needs no GST rate and no HSN code', async () => {
+    const { body, status } = await staff.post('/sarees').send({ ...silk, name: 'No HSN', sku: 'X', hsn: '' });
+    expect(status).toBe(201);
+    expect(body).toMatchObject({ hsn: null });
   });
 
   test('list, search and barcode image', async () => {
@@ -72,7 +74,7 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
   test('generates a GST invoice with a copy of the details', async () => {
     const { status, body } = await staff.post('/invoices').send(sale(barcode));
     expect(status).toBe(201);
-    expect(body.invoice_no).toMatch(/^IST\/\d\d-\d\d\/00001$/);
+    expect(body.invoice_no).toMatch(/^IST\/20\d\d-\d\d\/001$/);
     expect(body.totals).toMatchObject({ taxable: 238096, cgst: 5952, sgst: 5952, igst: 0, total: 250000 });
     await staff.put(`/sarees/${sareeId}`).send(silkEdit({ purchase_price: 300000 }));
     expect((await staff.get(`/invoices/${body._id}`)).body.lines[0].price).toBe(250000);
@@ -94,7 +96,7 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
 
   test('30 invoices at once get 30 numbers with no gaps', async () => {
     const results = await Promise.all(Array.from({ length: 30 }, () => staff.post('/invoices').send(sale(barcode))));
-    const numbers = results.map((r) => Number(r.body.invoice_no.slice(-5))).sort((a, b) => a - b);
+    const numbers = results.map((r) => Number(r.body.invoice_no.split('/').at(-1))).sort((a, b) => a - b);
     expect(numbers).toEqual(Array.from({ length: 30 }, (_, i) => i + 3));
   });
 

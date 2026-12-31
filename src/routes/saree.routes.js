@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { barcodeParamsSchema, idParamsSchema, importSareesSchema, newSareeSchema, sareeActiveSchema, sareeQuerySchema, sareeSchema, stockChangeSchema } from '#shared';
-import { uploadPhoto } from '../middleware/uploadPhoto.js';
+import { uploadPhoto } from '../middleware/uploadFile.js';
 import { validateBody, validateParams, validateQuery } from '../middleware/validate.js';
 
 export function sareeRoutes({ controller, requireAuth }) {
