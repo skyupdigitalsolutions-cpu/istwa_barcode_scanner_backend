@@ -9,6 +9,7 @@ const TAKEN = {
   purchase: 'This purchase was entered again after it was deleted, so it cannot be restored.',
 };
 
+// Nothing can be deleted for good: things stay in the recycle bin until they are restored.
 export function trashService({ runInTransaction, trash, sarees, purchases, notebooks, logger }) {
   async function find(id, session) {
     const item = await trash.findById(id, session);
@@ -41,19 +42,11 @@ export function trashService({ runInTransaction, trash, sarees, purchases, noteb
         await RESTORE[found.type](found, session).catch((error) => {
           throw error.code === 11000 ? refuse(TAKEN[found.type]) : error;
         });
-        await trash.erase(id, session);
+        await trash.remove(id, session);
         return found;
       });
       logger.info({ event: 'restored', type: item.type, user_id: String(user.id) }, 'Restored from the recycle bin');
       return { type: item.type, name: item.name };
-    },
-
-    // Old bills belong to their sarees, so those are never erased.
-    async erase(id, user) {
-      const { type } = await find(id);
-      if (type === 'saree') throw new AppError(409, 'NOT_ALLOWED', 'Sarees stay in the recycle bin, because old bills belong to them.');
-      await runInTransaction((session) => trash.erase(id, session));
-      logger.info({ event: 'erased', type, user_id: String(user.id) }, 'Deleted for good');
     },
   };
 }

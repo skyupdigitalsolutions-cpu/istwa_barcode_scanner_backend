@@ -41,7 +41,6 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     const item = await newest();
     expect(item).toMatchObject({ type: 'saree', name: 'Bin Saree', deleted_by_name: expect.any(String) });
     expect((await restore(item)).body.message).toMatch(/design code/);
-    expect((await owner.delete(`/trash/${item._id}`)).status).toBe(409);
     await owner.put(`/sarees/${other._id}`).send(silkEdit({ sku: '' }));
     expect((await restore(item)).body).toEqual({ type: 'saree', name: 'Bin Saree' });
     expect((await owner.get(`/sarees/${saree._id}`)).body).toMatchObject({ active: true, sku: 'BIN-1', stock: 5 });
@@ -88,9 +87,9 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     expect((await owner.get(`/customers/${customer._id}`)).body.name).toBe('Asha');
     const left = await newest();
     expect(left.name).toBe('Asha 2');
-    expect((await owner.delete(`/trash/${left._id}`)).status).toBe(204);
+    // There is no way to delete it for good.
     expect((await owner.delete(`/trash/${left._id}`)).status).toBe(404);
-    expect(await server.db.collection('trash_docs').countDocuments({ from: 'customers' })).toBe(0);
+    expect((await newest())._id).toBe(left._id);
   });
 
   test('notebooks and notes stay locked in the bin', async () => {

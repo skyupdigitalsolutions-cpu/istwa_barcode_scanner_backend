@@ -39,7 +39,8 @@ export function trashRepository(db) {
       }
       return kept.map(({ doc }) => doc);
     },
-    async erase(id, session) {
+    // Only after everything was put back.
+    async remove(id, session) {
       await docs.deleteMany({ item_id: new ObjectId(id) }, { session });
       await items.deleteOne(byId(id), { session });
     },
