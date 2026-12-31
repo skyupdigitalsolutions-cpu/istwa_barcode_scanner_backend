@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
+import { cleanSignature } from '../utils/cleanSignature.js';
 import { AppError } from '../utils/AppError.js';
 
 const ALLOWED = new Set(['jpeg', 'png', 'webp']);
@@ -16,15 +17,23 @@ async function readImage(buffer) {
 }
 
 export function photoService({ photoDir }) {
+  const wrong = (message) => new AppError(422, 'VALIDATION_FAILED', message, [{ field: 'photo', message }]);
+
+  async function store(image) {
+    const key = `${randomUUID()}.webp`;
+    await mkdir(photoDir, { recursive: true });
+    await writeFile(path.join(photoDir, key), image);
+    return key;
+  }
+
   return {
     async save(buffer) {
-      const image = await readImage(buffer).catch(() => {
-        throw new AppError(422, 'VALIDATION_FAILED', MESSAGE, [{ field: 'photo', message: MESSAGE }]);
-      });
-      const key = `${randomUUID()}.webp`;
-      await mkdir(photoDir, { recursive: true });
-      await writeFile(path.join(photoDir, key), image);
-      return key;
+      return store(await readImage(buffer).catch(() => { throw wrong(MESSAGE); }));
+    },
+    // Only the ink is kept, without the paper.
+    async saveSignature(buffer) {
+      await readImage(buffer).catch(() => { throw wrong(MESSAGE); });
+      return store(await cleanSignature(buffer).catch(() => { throw wrong('No signature was found. Use a clear photo of the signature on white paper.'); }));
     },
     async remove(key) {
       if (key) await rm(path.join(photoDir, key), { force: true });

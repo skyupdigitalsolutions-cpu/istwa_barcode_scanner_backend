@@ -106,7 +106,7 @@ export function invoiceService({ runInTransaction, sarees, invoices, counters, s
       invoice_prefix: shop.invoice_prefix, rounded: input.round_off, gst_added: gstAdded,
       payments: input.payments.map((payment) => toPayment(payment, user, now)),
       shop: { name: shop.name, address: shop.address, phone: shop.phone, website: shop.website, email: shop.email, gstin: shop.gstin,
-        state_code: shop.state_code, logo_key: shop.logo_key },
+        state_code: shop.state_code, logo_key: shop.logo_key, signature_key: shop.signature_key },
       customer: input.customer, supply_state_code: supplyState, ...result,
       created_by: user.id, created_by_name: user.name, created_at: now,
       ...(old && { replaces_id: old._id, replaces_no: billName(old) }),

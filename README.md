@@ -102,8 +102,9 @@ tests/
 - GST is added on top of the selling price, or is inside it: "Add GST on top of the selling price" in Settings (`gst_added`). Each bill keeps its own way.
 - A saree has no GST rate. A bill takes the usual rate from Settings (`src/shared/gst/gstRate.js`), and it can be changed on the bill.
 - Invoice numbers look like `IST/2026-27/001` and start again every April (`src/utils/invoiceNumber.js`). GST allows 16 characters, so after 9,999 bills in a year the year gets shorter.
-- Scan receipt: `src/services/receipt.service.js` sends the photo or PDF to the Claude API and gives back rows to check. It needs
-  `ANTHROPIC_API_KEY`; without it only this feature is off. `RECEIPT_MODEL` is optional. Nothing is saved until the person confirms.
+- Scan receipt: `src/services/receipt.service.js` sends the photo or PDF to an AI service and gives back rows to check. It needs
+  `OPENAI_API_KEY` (or `ANTHROPIC_API_KEY`); without a key only this feature is off. `RECEIPT_MODEL` is optional. The services are in
+  `src/utils/receiptReaders.js`. Nothing is saved until the person confirms.
 - The selling price is never typed. It is the purchase price plus the margin from Settings, worked out in `src/shared/pricing/sellingPrice.js`.
 - Notes are encrypted with AES-256-GCM. The key is locked with the security code through Argon2id
   (`src/utils/lockBox.js`). The code is never saved, so a forgotten code cannot be reset.

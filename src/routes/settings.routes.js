@@ -10,5 +10,6 @@ export function settingsRoutes({ controller, requireAuth }) {
   router.get('/', controller.get);
   router.put('/', requireRole(OWNER), validateBody(settingsSchema), controller.save);
   router.post('/logo', requireRole(OWNER), uploadPhoto, controller.setLogo);
+  router.post('/signature', requireRole(OWNER), uploadPhoto, controller.setSignature);
   return router;
 }

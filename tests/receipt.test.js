@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { gstRateFor, indianToday, settingsSchema } from '#shared';
+import { chooseReader } from '../src/utils/receiptReaders.js';
 import { invoiceNumber } from '../src/utils/invoiceNumber.js';
 import { sale, shop, silk, startServer } from './helpers.js';
 
@@ -12,7 +13,8 @@ const answer = { supplier: 'REENA TEX', invoice_no: '26-27/472', date: '2026-12-
   rows: [line('Kubru Chceked', 13, 570), line('Maha Pattu', 17, 520, 'Silk'), line('Kubru Pattu', 5, 390, 'Silk'), line('Tissue Pick', 5, 820, 'Tissue'),
     line('Rapier Soft Silks', 6, 720, 'Silk'), line('Rapier Soft Silks', 2, 720, 'Silk'), line('Riya Soft', 8, 600), line('Maha Checked', 6, 570), line('Soft Silk', 6, 490, 'Silk')] };
 const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
-const says = (value) => reply({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(value) }] });
+const text = (value) => reply({ status: 'completed', output: [{ type: 'reasoning', summary: [] }, { type: 'message', content: [{ type: 'output_text', text: value }] }] });
+const says = (value) => text(JSON.stringify(value));
 
 describe.each([['replica set', false], ['normal MongoDB on one computer', true]])('receipts: %s', (_name, single) => {
   let server;
@@ -20,7 +22,7 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
   let photo;
 
   beforeAll(async () => {
-    server = await startServer({ single, receipt: { apiKey: 'sk-test', model: 'test-model' } });
+    server = await startServer({ single, receipt: { provider: 'openai', apiKey: 'sk-test', model: 'gpt-6.2-sol' } });
     await server.addUser('owner@shop.test', 'owner');
     owner = await server.signIn('owner@shop.test');
     await owner.put('/settings').send(shop);
@@ -47,16 +49,19 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     expect(body.rows.reduce((sum, r) => sum + r.qty * r.price, 0)).toBe(body.amount);
     expect(await server.db.collection('sarees').countDocuments()).toBe(0);
     const [url, { headers, body: sent }] = fake.mock.calls[0];
-    expect(url).toBe('https://api.anthropic.com/v1/messages');
+    expect(url).toBe('https://api.openai.com/v1/responses');
     expect(headers.authorization).toBe('Bearer sk-test');
-    const [image] = JSON.parse(sent).messages[0].content;
-    expect((await sharp(Buffer.from(image.source.data, 'base64')).metadata()).height).toBe(2400);
+    const request = JSON.parse(sent);
+    expect(request).toMatchObject({ store: false, reasoning: { effort: 'low' }, text: { format: { type: 'json_schema', strict: true } } });
+    const [image] = request.input[0].content;
+    expect(image.type).toBe('input_image');
+    expect((await sharp(Buffer.from(image.image_url.split(',')[1], 'base64')).metadata()).height).toBe(2400);
   });
 
   test('a PDF is sent as a PDF, other files are refused', async () => {
     const fake = stub(says(answer));
     expect((await read(Buffer.from('%PDF-1.7 test'))).status).toBe(200);
-    expect(JSON.parse(fake.mock.calls[0][1].body).messages[0].content[0].type).toBe('document');
+    expect(JSON.parse(fake.mock.calls[0][1].body).input[0].content[0]).toMatchObject({ type: 'input_file', filename: 'receipt.pdf', file_data: expect.stringMatching(/^data:application\/pdf;base64,/) });
     expect((await read(Buffer.from('<svg onload="x"/>'))).status).toBe(422);
     expect((await owner.post('/purchases/receipt')).status).toBe(422);
   });
@@ -75,13 +80,15 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
       expect(body.code).toBe(code);
       expect(JSON.stringify(body)).not.toMatch(/sk-test/);
     };
-    await check(reply({ error: { type: 'authentication_error', message: 'invalid' } }, 401), 'RECEIPT_KEY_WRONG');
+    await check(reply({ error: { code: 'invalid_api_key', message: 'Incorrect API key provided: sk-test' } }, 401), 'RECEIPT_KEY_WRONG');
     await check(reply({ error: { type: 'rate_limit_error' } }, 429), 'RECEIPT_SERVICE_BUSY');
+    await check(reply({ error: { type: 'insufficient_quota', code: 'credit_balance_exhausted' } }, 429), 'RECEIPT_NO_CREDIT');
+    await check(reply({ error: { code: 'model_not_found' } }, 404), 'RECEIPT_MODEL_WRONG');
     await check(reply({ error: { type: 'invalid_request_error' } }, 400), 'RECEIPT_SERVICE_FAILED');
     await check(new Error('network'), 'RECEIPT_SERVICE_BUSY');
     await check(says({ ...answer, rows: [] }), 'RECEIPT_NOT_READ');
-    await check(reply({ stop_reason: 'refusal', content: [] }), 'RECEIPT_NOT_READ');
-    await check(reply({ stop_reason: 'end_turn', content: [{ type: 'text', text: '{"rows"' }] }), 'RECEIPT_NOT_READ');
+    await check(reply({ status: 'completed', output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'No' }] }] }), 'RECEIPT_NOT_READ');
+    await check(reply({ status: 'incomplete', output: [{ type: 'message', content: [{ type: 'output_text', text: '{"rows"' }] }] }), 'RECEIPT_NOT_READ');
   });
 
   test('saving creates sarees with barcode, price and stock, and adds to sarees that exist', async () => {
@@ -129,6 +136,23 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
   });
 });
 
+test('the key decides which AI service reads the receipts', async () => {
+  expect(chooseReader({ OPENAI_API_KEY: 'a', ANTHROPIC_API_KEY: 'b' })).toEqual({ provider: 'openai', apiKey: 'a', model: 'gpt-6.2-sol' });
+  expect(chooseReader({ ANTHROPIC_API_KEY: 'b' })).toEqual({ provider: 'claude', apiKey: 'b', model: 'claude-sonnet-5-6' });
+  expect(chooseReader({}).apiKey).toBeUndefined();
+
+  const server = await startServer({ receipt: chooseReader({ ANTHROPIC_API_KEY: 'b' }) });
+  await server.addUser('owner@shop.test', 'owner');
+  const owner = await server.signIn('owner@shop.test');
+  const fake = vi.fn(async () => reply({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(answer) }] }));
+  vi.stubGlobal('fetch', fake);
+  const { body } = await owner.post('/purchases/receipt').attach('receipt', Buffer.from('%PDF-1.7'), 'a.pdf');
+  vi.unstubAllGlobals();
+  expect(body.rows).toHaveLength(8);
+  expect(fake.mock.calls[0][0]).toBe('https://api.anthropic.com/v1/messages');
+  await server.stop();
+}, 60000);
+
 test('GST is added on top of the price, and old bills stay as they were', async () => {
   const server = await startServer();
   await server.addUser('owner@shop.test', 'owner');
@@ -150,6 +174,33 @@ test('GST is added on top of the price, and old bills stay as they were', async 
   expect(report.sarees[0].amount).toBe(309576);
   expect(report.sales.amount).toBe(309576);
   expect((await owner.put('/settings').send({ ...shop, website: 'javascript:alert(1)' })).status).toBe(422);
+  await server.stop();
+}, 60000);
+
+test('a photo of a signature becomes ink without paper, and bills keep it', async () => {
+  const server = await startServer();
+  await server.addUser('owner@shop.test', 'owner');
+  await server.addUser('9000000001', 'staff');
+  const owner = await server.signIn('owner@shop.test');
+  const staff = await server.signIn('9000000001');
+  await owner.put('/settings').send(shop);
+  expect((await owner.put('/settings').send({ ...shop, website: '', email: '' })).body).toMatchObject({ website: 'www.istwa.in', email: 'Contact@istwa.in' });
+  const paper = (ink) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="#d8d6cc"/>${ink}</svg>`)).jpeg().toBuffer();
+  const upload = async (who, file) => who.post('/settings/signature').attach('photo', file, 'sign.jpg');
+  const signed = await paper('<path d="M200 300 L400 150 L600 300" stroke="#1a3aa8" stroke-width="10" fill="none"/><circle cx="50" cy="50" r="2"/>');
+  expect((await upload(staff, signed)).status).toBe(403);
+  expect((await upload(owner, await paper(''))).body.message).toMatch(/No signature was found/);
+  const { body } = await upload(owner, signed);
+  const { body: file } = await owner.get(`/photos/${body.signature_key}`).buffer(true).parse((res, done) => {
+    const parts = []; res.on('data', (part) => parts.push(part)); res.on('end', () => done(null, Buffer.concat(parts)));
+  });
+  const { data, info } = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  // Cut to the signature: the speck in the corner is gone, and the corners are transparent.
+  expect(info.width).toBeGreaterThan(380);
+  expect(info.width).toBeLessThan(430);
+  expect(data[3]).toBe(0);
+  const { body: saree } = await owner.post('/sarees').send(silk);
+  expect((await staff.post('/invoices').send(sale(saree.barcode))).body.shop.signature_key).toBe(body.signature_key);
   await server.stop();
 }, 60000);
 

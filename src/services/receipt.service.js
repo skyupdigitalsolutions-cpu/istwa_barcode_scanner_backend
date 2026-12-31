@@ -2,12 +2,11 @@ import sharp from 'sharp';
 import { z } from 'zod';
 import { hsn, pastDay, RECEIPT_MAX_ROWS } from '#shared';
 import { AppError } from '../utils/AppError.js';
-import { receiptFormat, receiptPrompt } from '../utils/receiptPrompt.js';
+import { receiptReaders } from '../utils/receiptReaders.js';
 
-const API_URL = 'https://api.anthropic.com/v1/messages';
-const API_VERSION = '2026-10-21';
 const WAIT = 90 * 1000;
 const MAX_SIDE = 2400;
+const NO_CREDIT = /insufficient_quota|credit_balance|spend_limit|usage_limit|billing/;
 const PHOTO_TYPES = new Set(['jpeg', 'png', 'webp']);
 
 const problem = (status, code, message) => new AppError(status, code, message);
@@ -23,15 +22,15 @@ const short = (value, max) => value.trim().slice(0, max);
 const toPaise = (rupees) => (rupees > 0 ? Math.round(rupees * 100) : null);
 const validOrEmpty = (schema, value) => (schema.safeParse(value).success ? value : '');
 
-async function toContent(buffer) {
+async function toFile(buffer) {
   if (buffer.subarray(0, 5).toString('latin1') === '%PDF-') {
-    return { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: buffer.toString('base64') } };
+    return { type: 'application/pdf', data: buffer.toString('base64') };
   }
   try {
     const image = sharp(buffer, { limitInputPixels: 60_000_000 });
     if (!PHOTO_TYPES.has((await image.metadata()).format)) throw new Error('Format not allowed');
     const photo = await image.rotate().resize(MAX_SIDE, MAX_SIDE, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
-    return { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: photo.toString('base64') } };
+    return { type: 'image/jpeg', data: photo.toString('base64') };
   } catch {
     throw fileProblem();
   }
@@ -56,31 +55,37 @@ const toRow = ({ name, fabric, hsn: code, pieces, price }) => ({
 });
 
 // Reads a photo or PDF of a supplier's receipt. Nothing is saved here: the person checks it first.
-export function receiptService({ apiKey, model, sarees, logger }) {
-  async function ask(content) {
+export function receiptService({ provider = 'openai', apiKey, model, sarees, logger }) {
+  const reader = receiptReaders[provider];
+
+  async function ask(file) {
     let response;
     let body;
     try {
-      response = await fetch(API_URL, {
+      response = await fetch(reader.url, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}`, 'anthropic-version': API_VERSION },
-        body: JSON.stringify({ model, max_tokens: 16000, output_config: { format: receiptFormat },
-          messages: [{ role: 'user', content: [content, { type: 'text', text: receiptPrompt }] }] }),
+        headers: { 'content-type': 'application/json', ...reader.headers(apiKey) },
+        body: JSON.stringify(reader.body(model, file)),
         signal: AbortSignal.timeout(WAIT),
       });
       body = await response.json();
     } catch (error) {
-      logger.warn({ reason: error.name }, 'Receipt reading did not answer');
+      logger.warn({ provider, reason: error.name }, 'Receipt reading did not answer');
       throw problem(503, 'RECEIPT_SERVICE_BUSY', 'The receipt reader did not answer. Please try again in a minute.');
     }
-    if (!response.ok) {
-      logger.warn({ status: response.status, type: body?.error?.type, reason: body?.error?.message }, 'Receipt reading failed');
-      if ([401, 403].includes(response.status)) throw problem(503, 'RECEIPT_KEY_WRONG', 'The key of the receipt reader is not accepted. Please check ANTHROPIC_API_KEY on the server.');
-      if (response.status === 429 || response.status >= 500) throw problem(503, 'RECEIPT_SERVICE_BUSY', 'The receipt reader is busy. Please try again in a minute.');
-      throw problem(503, 'RECEIPT_SERVICE_FAILED', 'The receipt reader refused the request. Please check its account and credit, or see the server log.');
-    }
-    if (body.stop_reason !== 'end_turn') throw notReadable();
-    return body.content.find((block) => block.type === 'text')?.text;
+    if (!response.ok) throw refused(response.status, body?.error);
+    return reader.answer(body);
+  }
+
+  function refused(status, error) {
+    // The message of the service can hold a part of the key, so it is not logged for a wrong key.
+    const isKeyProblem = [401, 403].includes(status);
+    logger.warn({ provider, model, status, type: error?.type, code: error?.code, ...(!isKeyProblem && { reason: error?.message }) }, 'Receipt reading failed');
+    if (isKeyProblem) return problem(503, 'RECEIPT_KEY_WRONG', `The key of the receipt reader is not accepted. Please check ${reader.keyName} on the server.`);
+    if (NO_CREDIT.test(`${error?.type} ${error?.code}`)) return problem(503, 'RECEIPT_NO_CREDIT', 'The account of the receipt reader has no credit left, or reached its spending limit. Please add credit there.');
+    if (status === 404) return problem(503, 'RECEIPT_MODEL_WRONG', `The receipt reader does not know the model ${model}. Please check RECEIPT_MODEL on the server.`);
+    if (status === 429 || status >= 500) return problem(503, 'RECEIPT_SERVICE_BUSY', 'The receipt reader is busy. Please try again in a minute.');
+    return problem(503, 'RECEIPT_SERVICE_FAILED', 'The receipt reader refused the request. Please check its account and credit, or see the server log.');
   }
 
   function parse(text) {
@@ -102,8 +107,8 @@ export function receiptService({ apiKey, model, sarees, logger }) {
 
   return {
     async read(buffer) {
-      if (!apiKey) throw problem(503, 'RECEIPT_NOT_SET_UP', 'Receipt scanning is not set up yet. Add ANTHROPIC_API_KEY on the server.');
-      const answer = parse(await ask(await toContent(buffer)));
+      if (!apiKey) throw problem(503, 'RECEIPT_NOT_SET_UP', 'Receipt scanning is not set up yet. Add OPENAI_API_KEY on the server.');
+      const answer = parse(await ask(await toFile(buffer)));
       const rows = joinRows(answer.rows.map(toRow).filter((row) => row.name || row.qty)).slice(0, RECEIPT_MAX_ROWS);
       if (rows.length === 0) throw notReadable();
       return {
