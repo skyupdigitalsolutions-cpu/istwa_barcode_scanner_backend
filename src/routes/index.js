@@ -12,6 +12,7 @@ import { purchaseRoutes } from './purchase.routes.js';
 import { reportRoutes } from './report.routes.js';
 import { sareeRoutes } from './saree.routes.js';
 import { settingsRoutes } from './settings.routes.js';
+import { trashRoutes } from './trash.routes.js';
 import { userRoutes } from './user.routes.js';
 
 export function createRoutes({ controllers, requireAuth, photoDir, db }, limits) {
@@ -32,6 +33,7 @@ export function createRoutes({ controllers, requireAuth, photoDir, db }, limits)
   router.use('/settings', settingsRoutes({ controller: controllers.settings, requireAuth }));
   router.use('/scanner', scannerRoutes({ controller: controllers.phoneScanner, requireAuth }));
   router.use('/phone', phoneRoutes({ controller: controllers.phoneScanner, limits }));
+  router.use('/trash', trashRoutes({ controller: controllers.trash, requireAuth }));
   router.use('/users', userRoutes({ controller: controllers.user, requireAuth }));
   router.use('/photos', requireAuth, photos);
   router.get('/photos/:key', requireAuth, controllers.photo.get);

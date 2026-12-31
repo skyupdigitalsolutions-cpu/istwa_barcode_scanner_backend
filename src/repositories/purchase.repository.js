@@ -22,6 +22,8 @@ export function purchaseRepository(db) {
       await collection.insertOne(purchase, { session });
       return purchase;
     },
-    remove: (id, session) => collection.deleteOne({ _id: new ObjectId(id) }, { session }),
+    // The same supplier invoice came in again with another receipt scan.
+    isEnteredAgain: async ({ receipt_id: receipt, supplier, invoice_no: invoiceNo }, session) => Boolean(receipt && invoiceNo
+      && await collection.findOne({ supplier: supplier ?? null, invoice_no: invoiceNo, receipt_id: { $type: 'string', $ne: receipt } }, { session, collation: { locale: 'en', strength: 2 } })),
   };
 }

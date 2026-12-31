@@ -1,10 +1,11 @@
 import { mrpFor, sellingPriceFor } from '#shared';
 import { AppError } from '../utils/AppError.js';
 import { rowRef } from '../utils/rowRef.js';
+import { trashItem } from '../utils/trashItem.js';
 
 const REF_KEYS = ['date', 'code', 'qty', 'price', 'supplier', 'invoice_no', 'note'];
 
-export function purchaseService({ runInTransaction, sarees, sareeService, purchases, settings, logger }) {
+export function purchaseService({ runInTransaction, sarees, sareeService, purchases, settings, trash, logger }) {
   // A new purchase price gives a new selling price. It stays as it is without a margin, or if it would be above an MRP that was typed.
   // An MRP that was worked out follows the new selling price.
   function newPrices(saree, cost, rules) {
@@ -71,7 +72,7 @@ export function purchaseService({ runInTransaction, sarees, sareeService, purcha
   async function receiveRow({ saree_id: id, name, region, fabric, hsn, qty, price, prices }, details, user, rules, session) {
     const saree = id ? await sarees.findById(id, session)
       : await sareeService.insert({ name, region, fabric, hsn, purchase_price: price, ...prices, stock: 0 }, user, session);
-    if (!saree) throw new AppError(409, 'NOT_FOUND', `${name} was not found in your sarees. Add it as a new saree.`);
+    if (!saree || saree.deleted) throw new AppError(409, 'NOT_FOUND', `${name} was not found in your sarees. Add it as a new saree.`);
     const { ref, receipt_id, ...input } = details;
     return addToStock(saree, { ...input, qty, price }, user, { ref, receipt_id, is_new_saree: !id }, rules, session);
   }
@@ -118,8 +119,10 @@ export function purchaseService({ runInTransaction, sarees, sareeService, purcha
       if (!await sarees.changeStock(purchase.saree_id, -purchase.qty, session)) {
         throw new AppError(409, 'ALREADY_SOLD', `Some of these pieces of ${purchase.name} are already sold, so this purchase cannot be removed.`);
       }
-      await purchases.remove(id, session);
-      logger.info({ event: 'purchase_removed', barcode: purchase.barcode, qty: purchase.qty, user_id: String(user.id) }, 'Purchase removed');
+      const { _id, name, qty, supplier, receipt_id: receiptId, invoice_no: invoiceNo } = purchase;
+      const detail = [`${qty} pieces`, purchase.barcode, supplier, invoiceNo].filter(Boolean).join(', ');
+      await trash.move(trashItem('purchase', { name, detail, supplier: supplier ?? null, receipt_id: receiptId ?? null, invoice_no: invoiceNo ?? null }, user), [['purchases', { _id }]], session);
+      logger.info({ event: 'purchase_removed', barcode: purchase.barcode, qty: purchase.qty, user_id: String(user.id) }, 'Purchase moved to the recycle bin');
     }),
   };
 }

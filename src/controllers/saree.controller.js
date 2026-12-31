@@ -9,6 +9,10 @@ export function sareeController({ sareeService }) {
     update: async (req, res) => res.json(await sareeService.update(req.validParams.id, req.valid)),
     setActive: async (req, res) =>
       res.json(await sareeService.setActive(req.validParams.id, req.valid.active)),
+    remove: async (req, res) => {
+      await sareeService.remove(req.validParams.id, req.user);
+      res.status(204).end();
+    },
     changeStock: async (req, res) =>
       res.json(await sareeService.changeStock(req.validParams.id, req.valid.change, req.user)),
     setPhoto: async (req, res) =>

@@ -15,7 +15,7 @@ export function customerRepository(db) {
       return { rows, total };
     },
     isEmpty: async () => (await collection.findOne({}, { projection: { _id: 1 } })) === null,
-    findById: (id) => collection.findOne(byId(id)),
+    findById: (id, session) => collection.findOne(byId(id), { session }),
     async insert(customer) {
       await collection.insertOne(customer);
       return customer;
@@ -26,6 +26,5 @@ export function customerRepository(db) {
       { $set: change, ...(oldPhone && { $addToSet: { old_phones: oldPhone } }) }, { returnDocument: 'after' }),
     saveByPhone: (phone, change, first) => collection.findOneAndUpdate({ phone },
       { $set: change, $setOnInsert: first }, { upsert: true, returnDocument: 'after' }),
-    remove: async (id) => (await collection.deleteOne(byId(id))).deletedCount === 1,
   };
 }

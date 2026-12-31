@@ -7,7 +7,7 @@ export function notebookController({ notebookService }) {
     changeNote: async (req, res) =>
       res.json(await notebookService.changeNote(req.validParams.id, req.validParams.noteId, req.valid)),
     removeNote: async (req, res) => {
-      await notebookService.removeNote(req.validParams.id, req.validParams.noteId, req.valid.code);
+      await notebookService.removeNote(req.validParams.id, req.validParams.noteId, req.valid.code, req.user);
       res.status(204).end();
     },
     remove: async (req, res) => {

@@ -32,6 +32,5 @@ export function followUpRepository(db) {
       return collection.findOne({ ref: followUp.ref });
     },
     change,
-    removeOf: (customerId) => collection.deleteMany({ customer_id: new ObjectId(customerId) }),
   };
 }

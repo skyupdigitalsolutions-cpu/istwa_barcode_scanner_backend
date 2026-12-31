@@ -1,6 +1,7 @@
 import { ObjectId } from 'mongodb';
 import { OWNER } from '#shared';
 import { AppError } from '../utils/AppError.js';
+import { trashItem } from '../utils/trashItem.js';
 import { keyFromCode, lock, newKey, newSalt, unlock } from '../utils/lockBox.js';
 
 const MAX_NOTES = 5000;
@@ -9,7 +10,7 @@ const notFound = () => new AppError(404, 'NOT_FOUND', 'This notebook was not fou
 
 // Notes are stored encrypted. Their key is itself locked with the security code, which is never saved.
 // Without the code nobody can read them, not even with the database.
-export function notebookService({ notebooks, logger }) {
+export function notebookService({ runInTransaction, notebooks, trash, logger }) {
   async function openKey(id, code) {
     const notebook = await notebooks.findById(id);
     if (!notebook) throw notFound();
@@ -60,16 +61,22 @@ export function notebookService({ notebooks, logger }) {
       return { _id: entryId, ...note };
     },
 
-    async removeNote(id, entryId, code) {
-      await openKey(id, code);
-      await notebooks.removeEntry(id, entryId);
+    // Notes stay encrypted in the recycle bin too.
+    async removeNote(id, entryId, code, user) {
+      const { notebook } = await openKey(id, code);
+      const parts = [['note_entries', { _id: new ObjectId(entryId), notebook_id: notebook._id }]];
+      if (await notebooks.hasEntry(id, entryId)) await runInTransaction((session) => trash.move(trashItem('note', { name: 'Note', detail: notebook.name, notebook_id: notebook._id }, user), parts, session));
     },
 
     // With the code, or by the owner when the code is forgotten. The owner cannot read it either way.
     async remove(id, code, user) {
       if (code !== undefined || user.role !== OWNER) await openKey(id, code ?? '');
-      await notebooks.remove(id);
-      logger.info({ event: 'notebook_deleted', notebook_id: id, user_id: String(user.id) }, 'Notebook deleted');
+      await runInTransaction(async (session) => {
+        const notebook = await notebooks.findById(id, session);
+        if (!notebook) throw notFound();
+        await trash.move(trashItem('notebook', { name: notebook.name }, user), [['notebooks', { _id: notebook._id }], ['note_entries', { notebook_id: notebook._id }]], session);
+      });
+      logger.info({ event: 'notebook_deleted', notebook_id: id, user_id: String(user.id) }, 'Notebook moved to the recycle bin');
     },
   };
 }

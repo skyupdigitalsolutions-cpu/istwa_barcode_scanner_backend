@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { barcodeParamsSchema, idParamsSchema, importSareesSchema, newSareeSchema, sareeActiveSchema, sareeQuerySchema, sareeSchema, stockChangeSchema } from '#shared';
+import { barcodeParamsSchema, idParamsSchema, importSareesSchema, newSareeSchema, OWNER, sareeActiveSchema, sareeQuerySchema, sareeSchema, stockChangeSchema } from '#shared';
+import { requireRole } from '../middleware/requireRole.js';
 import { uploadPhoto } from '../middleware/uploadFile.js';
 import { validateBody, validateParams, validateQuery } from '../middleware/validate.js';
 
@@ -14,6 +15,7 @@ export function sareeRoutes({ controller, requireAuth }) {
   router.get('/barcode/:barcode', validateParams(barcodeParamsSchema), controller.scan);
   router.get('/:id', id, controller.get);
   router.put('/:id', id, validateBody(sareeSchema), controller.update);
+  router.delete('/:id', requireRole(OWNER), id, controller.remove);
   router.patch('/:id/active', id, validateBody(sareeActiveSchema), controller.setActive);
   router.post('/:id/stock', id, validateBody(stockChangeSchema), controller.changeStock);
   router.post('/:id/photo', id, uploadPhoto, controller.setPhoto);

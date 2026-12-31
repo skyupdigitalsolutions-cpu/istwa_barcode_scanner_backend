@@ -1,5 +1,6 @@
 import { AppError } from '../utils/AppError.js';
 import { emptyAsNull } from '../utils/emptyAsNull.js';
+import { trashItem } from '../utils/trashItem.js';
 
 const OPTIONAL = ['gstin', 'address', 'state_code'];
 const BILLS = 50;
@@ -13,7 +14,7 @@ function addUp(customer, summaries) {
     last_at: own.map((summary) => summary.last_at).sort((a, b) => b - a)[0] ?? null };
 }
 
-export function customerService({ customers, followUps, invoices, logger }) {
+export function customerService({ runInTransaction, customers, invoices, trash, logger }) {
   // The customer of a bill is saved by mobile number. Empty fields never remove details saved earlier.
   async function saveFromBill({ phone, ...details }, user) {
     const now = new Date();
@@ -54,12 +55,14 @@ export function customerService({ customers, followUps, invoices, logger }) {
       return saved;
     },
 
-    // Bills stay as they are: they are tax records.
-    async remove(id, user) {
-      if (!await customers.remove(id)) throw notFound();
-      await followUps.removeOf(id);
-      logger.info({ event: 'customer_removed', user_id: String(user.id) }, 'Customer removed');
-    },
+    // Moves the customer and the follow-ups to the recycle bin. Bills stay as they are: they are tax records.
+    remove: (id, user) => runInTransaction(async (session) => {
+      const customer = await customers.findById(id, session);
+      if (!customer) throw notFound();
+      const { _id, name, phone } = customer;
+      await trash.move(trashItem('customer', { name: name ?? phone, detail: phone }, user), [['customers', { _id }], ['follow_ups', { customer_id: _id }]], session);
+      logger.info({ event: 'customer_removed', user_id: String(user.id) }, 'Customer moved to the recycle bin');
+    }),
 
     // Runs once, when the list is still empty: brings in the customers of earlier bills.
     async addFromOldBills() {

@@ -35,6 +35,8 @@ export const indexes = {
     { key: { done: 1, date: 1 }, name: 'open_date' },
     { key: { customer_id: 1 }, name: 'customer' },
   ],
+  trash: [{ key: { deleted_at: -1 }, name: 'newest' }],
+  trash_docs: [{ key: { item_id: 1 }, name: 'item' }],
   note_entries: [{ key: { notebook_id: 1 }, name: 'notebook' }],
 };
 

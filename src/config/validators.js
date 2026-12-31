@@ -43,6 +43,9 @@ export const validators = {
   },
   notebooks: { bsonType: 'object', required: ['name', 'salt', 'locked_key', 'created_by', 'created_at'] },
   note_entries: { bsonType: 'object', required: ['notebook_id', 'locked'] },
+  trash: { bsonType: 'object', required: ['type', 'name', 'deleted_at'],
+    properties: { type: { enum: ['saree', 'customer', 'purchase', 'notebook', 'note'] }, name: text, deleted_at: date } },
+  trash_docs: { bsonType: 'object', required: ['item_id', 'from', 'doc'] },
   counters: { bsonType: 'object', required: ['seq'], properties: { seq: whole } },
   settings: { bsonType: 'object', required: ['name', 'gstin', 'state_code', 'invoice_prefix'] },
 };

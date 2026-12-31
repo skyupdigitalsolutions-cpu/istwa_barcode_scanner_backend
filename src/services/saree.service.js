@@ -4,6 +4,7 @@ import { assertForSale } from '../utils/assertForSale.js';
 import { duplicateError } from '../utils/duplicateError.js';
 import { emptyAsNull } from '../utils/emptyAsNull.js';
 import { rowRef } from '../utils/rowRef.js';
+import { trashItem } from '../utils/trashItem.js';
 
 const OPTIONAL = ['sku', 'hsn', 'mrp', 'region', 'colour', 'purchase_price'];
 const fieldError = (field, message) => new AppError(422, 'VALIDATION_FAILED', message, [{ field, message }]);
@@ -13,7 +14,7 @@ const notFound = () => new AppError(404, 'NOT_FOUND',
 
 const REF_KEYS = ['name', 'sku', 'purchase_price', 'mrp', 'hsn', 'fabric', 'colour'];
 
-export function sareeService({ runInTransaction, sarees, counters, settings, photos, logger }) {
+export function sareeService({ runInTransaction, sarees, counters, settings, photos, trash, logger }) {
   async function nextBarcode(fabric, session) {
     const code = fabricCode(fabric);
     const seq = await counters.next(`barcode:${code}`, session);
@@ -87,7 +88,7 @@ export function sareeService({ runInTransaction, sarees, counters, settings, pho
 
     async get(id) {
       const saree = await sarees.findById(id);
-      if (!saree) throw notFound();
+      if (!saree || saree.deleted) throw notFound();
       return saree;
     },
 
@@ -130,7 +131,7 @@ export function sareeService({ runInTransaction, sarees, counters, settings, pho
 
     changeStock: (id, amount, user) => runInTransaction(async (session) => {
       const before = await sarees.findById(id, session);
-      if (!before) throw notFound();
+      if (!before || before.deleted) throw notFound();
       const saree = await sarees.changeStock(id, amount, session);
       if (!saree) throw new AppError(409, 'STOCK_CHANGED', `Only ${before.stock ?? 0} in stock now, so this many cannot be taken away. Please check again.`);
       logger.info({ event: 'stock_changed', barcode: saree.barcode, change: amount, stock: saree.stock, user_id: String(user.id) }, 'Stock changed');
@@ -138,6 +139,15 @@ export function sareeService({ runInTransaction, sarees, counters, settings, pho
     }),
 
     setActive: (id, active) => change(id, { active }),
+
+    // To the recycle bin. Old bills keep the saree, and its number is never given to another one.
+    remove: (id, user) => runInTransaction(async (session) => {
+      const saree = await sarees.findById(id, session);
+      if (!saree || saree.deleted) throw notFound();
+      await sarees.markDeleted(saree, session);
+      await trash.add(trashItem('saree', { name: saree.name, detail: `${saree.barcode}, ${saree.stock ?? 0} in stock`, saree_id: saree._id }, user), session);
+      logger.info({ event: 'saree_removed', barcode: saree.barcode, user_id: String(user.id) }, 'Saree moved to the recycle bin');
+    }),
 
     async setPhoto(id, buffer) {
       const before = await sarees.findById(id);
