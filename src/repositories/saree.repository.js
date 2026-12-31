@@ -8,7 +8,7 @@ function buildFilter({ search, status, stockLimit }) {
   if (status !== 'all') filter.active = status === 'active';
   if (search) {
     const pattern = { $regex: escapeRegex(search), $options: 'i' };
-    filter.$or = [{ name: pattern }, { sku: pattern }, { barcode: { ...pattern, $regex: escapeRegex(withDashes(search)) } }, { old_barcode: pattern }, { colour: pattern }];
+    filter.$or = [{ name: pattern }, { sku: pattern }, { barcode: { ...pattern, $regex: escapeRegex(withDashes(search)) } }, { old_barcode: pattern }, { colour: pattern }, { region: pattern }];
   }
   return filter;
 }
@@ -35,6 +35,8 @@ export function sareeRepository(db) {
       [{ $set: { barcode: { $replaceAll: { input: '$barcode', find: '/', replacement: '-' } } } }]),
     // Capital and small letters are the same here.
     findByNames: (names) => collection.find({ name: { $in: names }, active: true }).collation({ locale: 'en', strength: 2 }).sort({ created_at: -1 }).toArray(),
+    fabricsOfHsn: (codes) => collection.find({ hsn: { $in: codes }, fabric: { $type: 'string' } })
+      .project({ name: 1, hsn: 1, fabric: 1 }).sort({ created_at: -1 }).limit(1000).toArray(),
     findByCode: (code, session) => collection.findOne({ $or: [{ barcode: withDashes(code) }, { old_barcode: code }, { sku: code }] }, { session }),
     setPrices: (id, prices, session) => collection.updateOne({ _id: new ObjectId(id) }, { $set: prices }, { session }),
     findWithOldBarcode: () => collection.find({ barcode: /^\d{10}$/, fabric: { $type: 'string' } }).sort({ created_at: 1 }).toArray(),

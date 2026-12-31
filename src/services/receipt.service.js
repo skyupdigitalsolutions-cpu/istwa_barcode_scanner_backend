@@ -2,6 +2,7 @@ import sharp from 'sharp';
 import { z } from 'zod';
 import { hsn, pastDay, RECEIPT_MAX_ROWS } from '#shared';
 import { AppError } from '../utils/AppError.js';
+import { guessFabric } from '../utils/guessFabric.js';
 import { receiptReaders } from '../utils/receiptReaders.js';
 
 const WAIT = 90 * 1000;
@@ -98,10 +99,11 @@ export function receiptService({ provider = 'openai', apiKey, model, sarees, log
 
   // A saree with the same name is probably the same design. Among several, the one with the same price is better.
   async function withSarees(rows) {
-    const known = await sarees.findByNames(rows.map((row) => row.name));
+    const [known, earlier] = await Promise.all([sarees.findByNames(rows.map((row) => row.name)),
+      sarees.fabricsOfHsn([...new Set(rows.map((row) => row.hsn).filter(Boolean))])]);
     return rows.map((row) => {
       const same = known.filter((saree) => saree.name.toLowerCase() === row.name.toLowerCase());
-      return { ...row, saree: same.find((saree) => saree.purchase_price === row.price) ?? same[0] ?? null };
+      return { ...row, ...guessFabric(row, earlier), saree: same.find((saree) => saree.purchase_price === row.price) ?? same[0] ?? null };
     });
   }
 

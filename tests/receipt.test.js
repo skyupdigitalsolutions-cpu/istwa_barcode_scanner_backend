@@ -94,15 +94,27 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
   });
 
   test('saving creates sarees with barcode, price and stock, and adds to sarees that exist', async () => {
-    const { body } = await receive({ rows: [row(), row({ name: 'Riya', fabric: 'Cotton', hsn: '', qty: 8, price: 60000 })] });
+    const { body } = await receive({ rows: [row({ region: 'Gadwal' }), row({ name: 'Riya', fabric: 'Cotton', hsn: '', qty: 8, price: 60000 })] });
     expect(body.results.map((r) => [r.saree.barcode, r.saree.stock, r.saree.price, r.is_new])).toEqual([['IST-SIL-001', 17, 52000, true], ['IST-COT-001', 8, 60000, true]]);
 
+    expect(body.results.map((r) => r.saree.region)).toEqual(['Gadwal', null]);
     stub(says(answer));
     const found = (await read()).body.rows[1].saree;
     expect(found.barcode).toBe('IST-SIL-001');
     const second = (await receive({ rows: [row({ saree_id: found._id, fabric: '', qty: 3, price: 55000 })] })).body.results[0];
     expect(second).toMatchObject({ is_new: false, qty: 3, old_selling_price: 52000, saree: { stock: 20, price: 55000, purchase_price: 55000 } });
     expect((await owner.get('/purchases')).body.total).toBe(3);
+  });
+
+  test('the fabric is filled from the name, from earlier choices and from the HSN code', async () => {
+    const fabrics = async (rows) => (await read(stub(says({ ...answer, rows })) && photo)).body.rows.map((r) => [r.fabric, r.fabric_from]);
+    const rows = [line('Kubru Pattu', 1, 10), line('Rapier Soft Silks', 1, 11), line('Tissue Pick', 1, 12), line('Maha Checked', 1, 13),
+      { ...line('Plain', 1, 14), hsn: '520811' }, { ...line('No code', 1, 15), hsn: '' }, line('Named', 1, 16, 'Linen')];
+    const others = [['Cotton', 'hsn'], ['', null], ['Linen', 'receipt']];
+    const named = [['Silk', 'name'], ['Silk', 'name'], ['Tissue', 'name']];
+    expect(await fabrics(rows)).toEqual([...named, ['Polyester', 'hsn'], ...others]);
+    await receive({ rows: [row({ name: 'Riya Soft', fabric: 'Georgette', price: 60000 })] });
+    expect(await fabrics(rows)).toEqual([...named, ['Georgette', 'before'], ...others]);
   });
 
   test('the same receipt is never added twice', async () => {

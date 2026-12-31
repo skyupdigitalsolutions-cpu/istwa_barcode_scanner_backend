@@ -5,7 +5,7 @@ import { duplicateError } from '../utils/duplicateError.js';
 import { emptyAsNull } from '../utils/emptyAsNull.js';
 import { rowRef } from '../utils/rowRef.js';
 
-const OPTIONAL = ['sku', 'hsn', 'mrp', 'colour', 'purchase_price'];
+const OPTIONAL = ['sku', 'hsn', 'mrp', 'region', 'colour', 'purchase_price'];
 const fieldError = (field, message) => new AppError(422, 'VALIDATION_FAILED', message, [{ field, message }]);
 
 const notFound = () => new AppError(404, 'NOT_FOUND',
@@ -53,7 +53,8 @@ export function sareeService({ runInTransaction, sarees, counters, settings, pho
   }
 
   async function importOne(row, user) {
-    const ref = rowRef(row, REF_KEYS);
+    // Region came later. Sheets without it keep their old mark, so they are not imported twice.
+    const ref = rowRef(row, row.region ? [...REF_KEYS, 'region'] : REF_KEYS);
     const existing = await sarees.findByImportRef(ref);
     if (existing) return { status: 'existing', saree: existing };
     try {

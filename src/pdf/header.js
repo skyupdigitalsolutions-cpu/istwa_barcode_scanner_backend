@@ -1,6 +1,6 @@
 import { billName, documentTitle, stateName } from '#shared';
 import { formatDay } from '../utils/formatDay.js';
-import { band, COLOURS, LEFT, RIGHT, TOP, write } from './page.js';
+import { band, COLOURS, LEFT, RIGHT, TOP, WIDTH, write } from './page.js';
 
 function customerLines({ name, address, state_code: state, phone, gstin }) {
   if (!name && !phone) return ['Walk-in customer'];
@@ -26,7 +26,7 @@ export function drawHeader(doc, invoice, logo) {
 
   let y = TOP + Math.max(66, height + 6);
   band(doc, y, 21);
-  write(doc, `GST No: ${shop.gstin}`, LEFT + 5, y + 3, { font: 'bold', colour: COLOURS.white });
+  write(doc, `GST No: ${shop.gstin}`, LEFT + 5, y + 3, { width: WIDTH - 10, align: 'right', font: 'bold', colour: COLOURS.white });
 
   y += 29;
   let left = y + write(doc, 'BILL TO', LEFT + 5, y, { font: 'bold' }) + 3;

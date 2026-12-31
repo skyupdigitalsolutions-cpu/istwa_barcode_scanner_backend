@@ -66,9 +66,9 @@ export function purchaseService({ runInTransaction, sarees, sareeService, purcha
     return priced;
   }
 
-  async function receiveRow({ saree_id: id, name, fabric, hsn, qty, price, selling }, details, user, rules, session) {
+  async function receiveRow({ saree_id: id, name, region, fabric, hsn, qty, price, selling }, details, user, rules, session) {
     const saree = id ? await sarees.findById(id, session)
-      : await sareeService.insert({ name, fabric, hsn, purchase_price: price, price: selling, stock: 0 }, user, session);
+      : await sareeService.insert({ name, region, fabric, hsn, purchase_price: price, price: selling, stock: 0 }, user, session);
     if (!saree) throw new AppError(409, 'NOT_FOUND', `${name} was not found in your sarees. Add it as a new saree.`);
     const { ref, receipt_id, ...input } = details;
     return addToStock(saree, { ...input, qty, price }, user, { ref, receipt_id, is_new_saree: !id }, rules, session);

@@ -205,8 +205,10 @@ test('emptied fields are cleared', async () => {
   const owner = await server.signIn('owner@shop.test');
   await owner.put('/settings').send({ ...shop, phone: '9000000009' });
   expect((await owner.put('/settings').send({ ...shop, phone: '' })).body.phone).toBeNull();
-  const { body } = await owner.post('/sarees').send({ ...silk, mrp: 300000, colour: 'Red' });
-  expect((await owner.put(`/sarees/${body._id}`).send(silkEdit({ sku: '', colour: '' }))).body).toMatchObject({ mrp: null, colour: null, sku: null });
+  const { body } = await owner.post('/sarees').send({ ...silk, mrp: 300000, colour: 'Red', region: 'Gadwal' });
+  expect(body.region).toBe('Gadwal');
+  expect((await owner.get('/sarees?search=gadwal')).body.total).toBe(1);
+  expect((await owner.put(`/sarees/${body._id}`).send(silkEdit({ sku: '', colour: '', region: '' }))).body).toMatchObject({ mrp: null, colour: null, region: null, sku: null });
   await server.stop();
 }, 60000);
 
