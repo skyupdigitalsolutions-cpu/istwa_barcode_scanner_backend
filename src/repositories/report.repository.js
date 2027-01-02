@@ -6,6 +6,9 @@ const TOP = 10;
 // What the customer paid for a line, with GST.
 const LINE_TOTAL = { $add: ['$lines.taxable', '$lines.cgst', '$lines.sgst', '$lines.igst'] };
 
+const PURCHASE_TOTAL = { $group: { _id: null, pieces: { $sum: '$qty' }, gst: { $sum: { $ifNull: ['$gst', 0] } }, from: { $min: '$date' }, to: { $max: '$date' },
+  amount: { $sum: { $add: [{ $multiply: ['$qty', { $ifNull: ['$price', 0] }] }, { $ifNull: ['$gst', 0] }] } } } };
+
 export function reportRepository(db) {
   const run = (name, steps) => db.collection(name).aggregate(steps).toArray();
   // A pending sale counts as sold. A cancelled one does not.
@@ -37,9 +40,12 @@ export function reportRepository(db) {
     pending: () => run('invoices', [{ $match: { status: 'pending' } },
       { $group: { _id: null, bills: { $sum: 1 }, balance: { $sum: { $subtract: ['$totals.total', { $sum: '$payments.amount' }] } } } }]),
 
-    purchases: ({ from, to }) => run('purchases', [{ $match: { date: { $gte: from, $lte: to } } },
-      { $group: { _id: null, pieces: { $sum: '$qty' }, gst: { $sum: { $ifNull: ['$gst', 0] } },
-        amount: { $sum: { $add: [{ $multiply: ['$qty', { $ifNull: ['$price', 0] }] }, { $ifNull: ['$gst', 0] }] } } } }]),
+    // By the date on the supplier's bill.
+    purchases: ({ from, to }) => run('purchases', [{ $match: { date: { $gte: from, $lte: to } } }, PURCHASE_TOTAL]),
+
+    // Entered in these dates, but the bill of the supplier has another date, so they are not in the number above.
+    purchasesOfOtherDates: ({ from, to }) => run('purchases', [
+      { $match: { created_at: { $gte: startOfIndianDay(from), $lte: endOfIndianDay(to) }, $or: [{ date: { $lt: from } }, { date: { $gt: to } }] } }, PURCHASE_TOTAL]),
 
     stock: (limit) => run('sarees', [{ $match: { active: true } },
       { $group: { _id: null, designs: { $sum: 1 }, pieces: { $sum: '$stock' },

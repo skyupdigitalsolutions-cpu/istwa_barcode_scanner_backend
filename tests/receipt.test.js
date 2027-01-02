@@ -132,6 +132,11 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     const costly = (await receive({ gst_bp: 500, add_gst: true, rows: [row({ name: 'GST in cost' })] })).body.results[0].saree;
     expect(costly).toMatchObject({ purchase_price: 54600, price: 54600 });
     expect(await latest()).toMatchObject({ name: 'GST in cost', price: 52000, gst: 44200 });
+    // Scanned today, but the bill is from last month: named, not counted.
+    await receive({ date: '2026-07-01', gst_bp: 500, rows: [row({ name: 'Old bill' })] });
+    const report = (await owner.get(`/reports?from=${today}&to=${today}`)).body.purchases;
+    expect(report.other_dates).toMatchObject({ pieces: 17, amount: 17 * 52000 + 44200, from: '2026-07-01', to: '2026-07-01' });
+    expect((await owner.get(`/reports?from=2026-07-01&to=${today}`)).body.purchases).toMatchObject({ amount: report.amount + 17 * 52000 + 44200, other_dates: null });
     await receive({ rows: [row({ name: 'No GST' })] });
     expect(await latest()).not.toHaveProperty('gst');
   });
