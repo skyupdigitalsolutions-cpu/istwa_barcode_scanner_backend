@@ -32,8 +32,11 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
   test('a bill saves its customer, and empty fields do not remove details', async () => {
     await bill({ customer: { name: 'Asha', phone: PHONE, address: 'MG Road', state_code: '27' } });
     await bill({ customer: { name: 'Asha Rao', phone: PHONE }, payments: [{ method: 'cash', amount: 50000 }] });
-    await bill({ customer: { name: 'No number' } });
-    await bill({});
+    // Every bill needs both.
+    const missing = async (customer) => (await bill({ customer })).body.fields.map(({ field }) => field);
+    expect(await missing({})).toEqual(['customer.name', 'customer.phone']);
+    expect(await missing({ name: 'No number', phone: '' })).toEqual(['customer.phone']);
+    expect(await missing({ name: ' ', phone: PHONE })).toEqual(['customer.name']);
     const { rows, total } = await list();
     expect(total).toBe(1);
     expect(rows[0]).toMatchObject({ name: 'Asha Rao', phone: PHONE, address: 'MG Road', bills: 2, total: 500000, pending: 200000 });
@@ -68,8 +71,8 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     expect(due.rows).toMatchObject([{ note: 'Blouse piece', done: false, bill: first.body.invoice_no, customer: { name: 'Ravi', phone: '9000011111' } }]);
     expect((await followUps(`?invoice=${first.body._id}&show=all`)).total).toBe(1);
     const refused = await bill({ customer: { name: 'Ravi' }, follow_up: { date: today } });
-    expect(refused.body.fields[0]).toEqual({ field: 'customer.phone', message: 'A follow-up needs the mobile number' });
-    expect((await bill({ customer: { phone: '9000011111' }, follow_up: { date: '2020-01-01' } })).body.fields[0].field).toBe('follow_up.date');
+    expect(refused.body.fields[0]).toEqual({ field: 'customer.phone', message: 'Enter a 10-digit mobile number' });
+    expect((await bill({ customer: { name: 'Ravi', phone: '9000011111' }, follow_up: { date: '2020-01-01' } })).body.fields[0].field).toBe('follow_up.date');
   });
 
   test('follow-ups can be added later, moved and finished', async () => {
@@ -84,7 +87,9 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     expect((await followUps(`?customer=${customer}`)).total).toBe(1);
     expect((await add({})).status).toBe(422);
     expect((await add({ customer_id: customer, invoice_id: saved._id })).status).toBe(422);
+    // A bill from before the mobile number was required.
     const { body: walkIn } = await bill({});
+    await server.db.collection('invoices').updateOne({ invoice_no: walkIn.invoice_no }, { $set: { customer: {} } });
     expect((await add({ invoice_id: walkIn._id })).body.code).toBe('PHONE_NEEDED');
     // Only the owner removes a customer. The bills stay.
     expect((await staff.delete(`/customers/${customer}`)).status).toBe(403);

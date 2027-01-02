@@ -1,6 +1,6 @@
 import { billName, documentTitle, stateName } from '#shared';
 import { formatDay } from '../utils/formatDay.js';
-import { COLOURS, LEFT, RIGHT, rule, setFont, TOP, write } from './page.js';
+import { COLOURS, LEFT, LOGO, RIGHT, rule, setFont, TOP, write } from './page.js';
 
 // A bold label, and after it what was entered.
 function writeLabelled(doc, label, value, y) {
@@ -27,9 +27,9 @@ function billFacts(invoice) {
 }
 
 // Shop, bill and customer. Returns where the items start.
-export function drawHeader(doc, invoice, logo) {
+export function drawHeader(doc, invoice) {
   const { shop, customer } = invoice;
-  doc.image(logo, LEFT, TOP, { fit: [295, 86] });
+  doc.image(LOGO, LEFT, TOP, { fit: [295, 86] });
   const right = { width: 200, align: 'right', colour: COLOURS.brand };
   const strong = { ...right, font: 'bold', size: 10.5 };
   let height = write(doc, documentTitle(invoice).toUpperCase(), RIGHT - 200, TOP, { ...right, font: 'bold', size: 15 }) + 2;

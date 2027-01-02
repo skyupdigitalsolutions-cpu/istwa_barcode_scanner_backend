@@ -83,7 +83,7 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
   });
 
   test('delivery to another state uses IGST', async () => {
-    const customer = { name: 'Asha', address: 'Bengaluru', state_code: '29' };
+    const customer = { name: 'Asha', phone: '9000000099', address: 'Bengaluru', state_code: '29' };
     const { body } = await staff.post('/invoices').send(sale(barcode, { customer, delivery_state_code: '29' }));
     expect(body.totals).toMatchObject({ igst: 11905, cgst: 0 });
   });
@@ -124,11 +124,12 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
   });
 
   test('owner can change the customer, and the earlier details are kept', async () => {
-    const { _id: id } = (await staff.post('/invoices').send(sale(barcode, { customer: { name: 'Asha' } }))).body;
+    const { _id: id } = (await staff.post('/invoices').send(sale(barcode, { customer: { name: 'Asha', phone: '9000000098' } }))).body;
     const url = `/invoices/${id}/customer`;
     expect((await staff.put(url).send({ name: 'X' })).status).toBe(403);
-    expect((await owner.put(url).send({ gstin: '27AAPFU0939F1ZV' })).body.fields.map((f) => f.field)).toEqual(['name', 'address', 'state_code']);
-    expect((await owner.put(url).send({ name: 'X', total: 1 })).status).toBe(422);
+    expect((await owner.put(url).send({ gstin: '27AAPFU0939F1ZV' })).body.fields.map((f) => f.field)).toEqual(['name', 'phone']);
+    expect((await owner.put(url).send({ name: 'X', phone: '9000000009', total: 1 })).status).toBe(422);
+    expect((await owner.put(url).send({ name: 'X', phone: '9000000009', gstin: '27AAPFU0939F1ZV' })).body.fields.map((f) => f.field)).toEqual(['address', 'state_code']);
     const changed = (await owner.put(url).send({ name: 'Asha Kulkarni', phone: '9000000009' })).body;
     expect(changed.customer).toEqual({ name: 'Asha Kulkarni', phone: '9000000009' });
     expect(changed.changes[0]).toMatchObject({ before: { name: 'Asha' }, by_name: 'owner@shop.test' });
@@ -147,7 +148,7 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     const after = (await staff.get(`/invoices/${old._id}`)).body;
     expect(after).toMatchObject({ status: 'cancelled', cancel_reason: `Replaced by ${results[0].body.invoice_no}` });
     expect((await owner.post('/invoices').send({ ...request, request_id: sale(barcode).request_id })).body.code).toBe('ALREADY_CANCELLED');
-    expect((await owner.put(`/invoices/${old._id}/customer`).send({ name: 'X' })).body.code).toBe('ALREADY_CANCELLED');
+    expect((await owner.put(`/invoices/${old._id}/customer`).send({ name: 'X', phone: '9000000009' })).body.code).toBe('ALREADY_CANCELLED');
     await staff.put(`/sarees/${sareeId}`).send(silkEdit());
     await staff.patch(`/sarees/${sareeId}/active`).send({ active: true });
   });

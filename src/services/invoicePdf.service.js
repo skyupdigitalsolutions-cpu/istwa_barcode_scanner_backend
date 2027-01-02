@@ -1,35 +1,19 @@
-import sharp from 'sharp';
 import { billName, documentTitle } from '#shared';
 import { drawFooter } from '../pdf/footer.js';
 import { drawHeader } from '../pdf/header.js';
 import { drawItems } from '../pdf/items.js';
-import { createPage, LOGO, MARK, toBuffer } from '../pdf/page.js';
+import { createPage, toBuffer } from '../pdf/page.js';
 
-// Makes the A4 invoice as a PDF file, in the same design as the one on the screen.
-export function invoicePdfService({ photos, settings, logger }) {
-  // The first picture that still exists, as PNG because a PDF cannot hold WebP.
-  async function picture(...keys) {
-    for (const key of keys.filter(Boolean)) {
-      try {
-        const file = await photos.read(key);
-        if (file) return await sharp(file).png().toBuffer();
-      } catch (error) {
-        logger.warn({ key, reason: error.message }, 'A picture could not be put into the invoice');
-      }
-    }
-    return null;
-  }
-
+// Makes the A4 invoice as a PDF file, in the same design and with the same logo as the one on the screen.
+export function invoicePdfService({ settings }) {
   return {
     fileName: (invoice) => `${billName(invoice).replaceAll('/', '-')}.pdf`,
 
     async create(invoice) {
       const current = await settings.get();
-      const { shop } = invoice;
-      const logo = await picture(current.logo_key, shop.logo_key);
-      const doc = createPage(`${documentTitle(invoice)} ${billName(invoice)}`, logo ?? MARK);
-      const contact = { phone: current.phone ?? shop.phone, website: current.website, email: current.email };
-      drawFooter(doc, invoice, contact, drawItems(doc, invoice.lines, drawHeader(doc, invoice, logo ?? LOGO)));
+      const doc = createPage(`${documentTitle(invoice)} ${billName(invoice)}`);
+      const contact = { phone: current.phone ?? invoice.shop.phone, website: current.website, email: current.email };
+      drawFooter(doc, invoice, contact, drawItems(doc, invoice.lines, drawHeader(doc, invoice)));
       return toBuffer(doc);
     },
   };

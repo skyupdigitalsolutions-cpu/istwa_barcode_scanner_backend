@@ -132,11 +132,12 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     const costly = (await receive({ gst_bp: 500, add_gst: true, rows: [row({ name: 'GST in cost' })] })).body.results[0].saree;
     expect(costly).toMatchObject({ purchase_price: 54600, price: 54600 });
     expect(await latest()).toMatchObject({ name: 'GST in cost', price: 52000, gst: 44200 });
-    // Scanned today, but the bill is from last month: named, not counted.
+    // A receipt with an older date counts on the day its pieces are added to the stock.
+    const purchased = async (from, to) => (await owner.get(`/reports?from=${from}&to=${to}`)).body.purchases.amount;
+    const sofar = await purchased(today, today);
     await receive({ date: '2026-07-01', gst_bp: 500, rows: [row({ name: 'Old bill' })] });
-    const report = (await owner.get(`/reports?from=${today}&to=${today}`)).body.purchases;
-    expect(report.other_dates).toMatchObject({ pieces: 17, amount: 17 * 52000 + 44200, from: '2026-07-01', to: '2026-07-01' });
-    expect((await owner.get(`/reports?from=2026-07-01&to=${today}`)).body.purchases).toMatchObject({ amount: report.amount + 17 * 52000 + 44200, other_dates: null });
+    expect(await purchased(today, today)).toBe(sofar + 17 * 52000 + 44200);
+    expect(await purchased('2026-07-01', '2026-07-01')).toBe(0);
     await receive({ rows: [row({ name: 'No GST' })] });
     expect(await latest()).not.toHaveProperty('gst');
   });

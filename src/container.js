@@ -77,7 +77,7 @@ export function createContainer({ client, db, hasTransactions, config, logger })
   const invoiceService = createInvoiceService({ runInTransaction, sarees, invoices, counters,
     settings: settingsService, stock: stockService({ sarees }), followUps: followUpService, logger });
   const shareInvoice = shareInvoiceService({ invoices, whatsapp, appOrigin: config.appOrigin, logger,
-    invoicePdf: invoicePdfService({ photos, settings: settingsService, logger }) });
+    invoicePdf: invoicePdfService({ settings: settingsService }) });
   const authService = createAuthService({ users, tokens, logger });
   const passwordReset = passwordResetService({ users, resets: passwordResetRepository(db), whatsapp, secret: config.jwtSecret, logger });
   const userService = createUserService({ runInTransaction, users, counters, logger });

@@ -5,7 +5,7 @@ const asset = (name) => fileURLToPath(new URL(`../assets/${name}`, import.meta.u
 
 // The full logo for the header, and only its emblem and wordmark for the background.
 export const LOGO = asset('logo.png');
-export const MARK = asset('mark.png');
+const MARK = asset('mark.png');
 export const LEFT = 34;
 export const WIDTH = 527;
 export const RIGHT = LEFT + WIDTH;
@@ -13,7 +13,7 @@ export const TOP = 34;
 export const BOTTOM = 808;
 export const COLOURS = { brand: '#7a1f2b', line: '#57534e', text: '#000000', white: '#ffffff' };
 
-export function createPage(title, watermark) {
+export function createPage(title) {
   const doc = new PDFDocument({ size: 'A4', margin: 0, autoFirstPage: false, info: { Title: title } });
   doc.registerFont('normal', asset('Lato-Regular.ttf'));
   doc.registerFont('bold', asset('Lato-Bold.ttf'));
@@ -21,7 +21,7 @@ export function createPage(title, watermark) {
   doc.registerFont('other-bold', asset('NotoSans-Bold.ttf'));
   // Very light, behind everything, on every page.
   doc.on('pageAdded', () => {
-    doc.save().opacity(0.08).image(watermark, 147, 270, { fit: [300, 300], align: 'center', valign: 'center' }).restore();
+    doc.save().opacity(0.08).image(MARK, 147, 270, { fit: [300, 300], align: 'center', valign: 'center' }).restore();
   });
   doc.addPage();
   return doc;

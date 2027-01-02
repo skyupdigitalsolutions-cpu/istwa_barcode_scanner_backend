@@ -56,6 +56,6 @@ export async function startServer({ single = false, receipt = {}, whatsapp = {},
 
 // Fully paid in cash, unless the test gives other payments.
 export function sale(barcode, extra = {}) {
-  const request = { request_id: randomUUID(), customer: {}, items: [{ barcode, qty: 1, discount: 0 }], expected_total: 250000, ...extra };
+  const request = { request_id: randomUUID(), customer: { name: 'Sita', phone: '9000000099' }, items: [{ barcode, qty: 1, discount: 0 }], expected_total: 250000, ...extra };
   return { payments: [{ method: 'cash', amount: request.expected_total }], ...request };
 }
