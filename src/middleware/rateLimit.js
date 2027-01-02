@@ -26,6 +26,17 @@ export const createLimits = () => ({
     createLimit({ windowMs: 15 * MINUTE, limit: 8, skipSuccessfulRequests: true }),
     createLimit({ windowMs: 15 * MINUTE, limit: 40, skipSuccessfulRequests: true, keyGenerator: () => 'all' }),
   ],
+  // Each code costs money: per address, per login, and all together.
+  forgot: [
+    createLimit({ windowMs: 15 * MINUTE, limit: 10 }),
+    createLimit({ windowMs: 60 * MINUTE, limit: 5, keyGenerator: loginName }),
+    createLimit({ windowMs: 60 * MINUTE, limit: 60, keyGenerator: () => 'all' }),
+  ],
+  // Wrong codes: per address and per login. The server also allows only 5 tries for each code.
+  reset: [
+    createLimit({ windowMs: 15 * MINUTE, limit: 20, skipSuccessfulRequests: true }),
+    createLimit({ windowMs: 60 * MINUTE, limit: 20, skipSuccessfulRequests: true, keyGenerator: loginName }),
+  ],
   // Every receipt costs money at the AI service.
   receipt: createLimit({ windowMs: 60 * MINUTE, limit: 40, keyGenerator: (req) => String(req.user.id) }),
   // Every message costs money and reaches a customer.

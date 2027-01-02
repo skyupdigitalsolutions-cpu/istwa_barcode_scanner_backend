@@ -106,10 +106,13 @@ tests/
   MSG91 fetches the PDF from a secret link, so this works only on the live website, and IP security must be off for the key
   (Railway has no fixed address). The approved template `invoice_ready` (Utility, English `en`) has a document header and three values:
   name, invoice number, total. Paid invoices are sent automatically when `whatsapp_auto` is on in Settings. The log says at the start whether it works.
+- Forgot password: a 6-digit code goes to the WhatsApp number of the login (its own field, or the login itself when that is a mobile number).
+  It needs MSG91 and the approved template `login_code` (category Authentication, copy code button; `WHATSAPP_OTP_TEMPLATE` for another name).
+  A code is valid for 10 minutes and 5 tries, 5 codes a day for each login. Only a hash of it is stored.
 - Without MSG91, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID` and `WHATSAPP_PIN` connect directly to Meta. Without both, the button opens WhatsApp
   with a private link (`/api/shared-invoices/...`). A cancelled invoice closes its link.
 - The logo and the signature are stored in MongoDB (`pictures`). Photos of sarees are files in `PHOTO_DIR`, which needs a permanent disk (a Railway volume at `/data`).
-- A bill without GST (`with_gst: false`) has its own numbers, `ISTN/2026-27/001`.
+- Every bill has GST. Bills that were saved without it earlier (`with_gst: false`, numbers `ISTN/2026-27/001`) still open and print as they were.
 - Invoice numbers look like `IST/2026-27/001` and start again every April (`src/utils/invoiceNumber.js`). GST allows 16 characters, so after 9,999 bills in a year the year gets shorter.
 - Scan receipt: `src/services/receipt.service.js` sends the photo or PDF to an AI service and gives back rows to check. It needs
   `OPENAI_API_KEY` (or `ANTHROPIC_API_KEY`); without a key only this feature is off. `RECEIPT_MODEL` is optional. The services are in

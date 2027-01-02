@@ -1,4 +1,4 @@
-import { billName, calculateInvoice, customerSchemaFor, formatRupees, gstRateFor, LARGE_INVOICE, OWNER, sumPayments, withDashes } from '#shared';
+import { billName, calculateInvoice, customerSchemaFor, formatRupees, gstRateFor, isWithGst, LARGE_INVOICE, OWNER, sumPayments, withDashes } from '#shared';
 import { AppError } from '../utils/AppError.js';
 import { assertForSale } from '../utils/assertForSale.js';
 import { financialYear } from '../utils/financialYear.js';
@@ -13,8 +13,7 @@ const describe = (items, lines) =>
   JSON.stringify(items.map((i, index) => [describeItem(i), i.qty, i.discount, i.gst_bp ?? lines[index]?.gst_bp]));
 
 function checkRepeat(existing, input) {
-  const isSameKind = (existing.with_gst !== false) === input.with_gst;
-  if (isSameKind && describe(existing.lines, []) === describe(input.items, existing.lines)) return existing;
+  if (describe(existing.lines, []) === describe(input.items, existing.lines)) return existing;
   throw new AppError(409, 'REQUEST_ALREADY_USED',
     `${billName(existing)} was already saved with the earlier items. Check it in Invoices before saving again.`);
 }
@@ -41,6 +40,9 @@ function manualLine({ manual, ...item }, shop, oldLines) {
   return { saree_id: null, barcode: null, manual: true, is_saree: manual.is_saree, name: manual.name, hsn: manual.hsn ?? null, price: manual.price,
     gst_bp: isOldRate ? item.gst_bp : pickRate(item, manual, shop), qty: item.qty, discount: item.discount, stock_counted: false };
 }
+
+// A bill from before the rule "every bill has GST" gets the usual rate when it is corrected.
+const linesToCorrect = (old) => (old && !isWithGst(old) ? old.lines.map((line) => ({ ...line, gst_bp: null })) : old?.lines ?? []);
 
 const alreadyCancelled = (invoice) =>
   new AppError(409, 'ALREADY_CANCELLED', `${billName(invoice)} is already cancelled, so it cannot be changed.`);
@@ -77,8 +79,8 @@ export function invoiceService({ runInTransaction, sarees, invoices, counters, s
   const toPayment = (payment, user, now) => ({ ...payment, at: now, by: user.id, by_name: user.name });
 
   // The invoice number is given only when the full amount is received, so the numbers stay in order.
-  // Bills without GST have their own series, ISTN/2026-27/001, so the numbers of the tax invoices have no gaps.
-  async function issueInvoice(prefix, withGst, now, session) {
+  // Only unpaid sales from before the rule "every bill has GST" can still be without it. They keep their own series, ISTN/2026-27/001.
+  async function issueInvoice(prefix, now, session, withGst = true) {
     const year = financialYear(now);
     const seq = await counters.next(withGst ? `invoice:${year}` : `invoice-no-gst:${year}`, session);
     return { status: 'active', invoice_no: invoiceNumber(withGst ? prefix : `${prefix}N`, year, seq), issued_at: now };
@@ -107,11 +109,11 @@ export function invoiceService({ runInTransaction, sarees, invoices, counters, s
       throw new AppError(409, 'SETTINGS_REQUIRED', 'The owner must fill in the shop settings before invoices can be generated.');
     }
     const old = await findReplaced(input.replaces, user, session);
-    const lines = await loadLines(input.items, shop, old?.lines ?? [], session);
+    const lines = await loadLines(input.items, shop, linesToCorrect(old), session);
     const supplyState = input.delivery_state_code ?? shop.state_code;
     // A corrected bill keeps the way its prices were meant. Bills from before this choice had GST inside the price.
     const gstAdded = old ? Boolean(old.gst_added) : shop.gst_added;
-    const result = calculateInvoice(input.with_gst ? lines : lines.map((line) => ({ ...line, gst_bp: 0 })), supplyState !== shop.state_code, { roundOff: input.round_off, gstAdded });
+    const result = calculateInvoice(lines, supplyState !== shop.state_code, { roundOff: input.round_off, gstAdded });
     if (result.totals.total !== input.expected_total) {
       throw new AppError(409, 'PRICE_CHANGED', 'A price has changed. Check the new total, then generate again.');
     }
@@ -121,8 +123,8 @@ export function invoiceService({ runInTransaction, sarees, invoices, counters, s
     const isPaid = sumPayments(input.payments) === result.totals.total;
     const invoice = await invoices.insert({
       request_id: input.request_id,
-      ...(await (isPaid ? issueInvoice(shop.invoice_prefix, input.with_gst, now, session) : waitForPayment(session))),
-      invoice_prefix: shop.invoice_prefix, rounded: input.round_off, with_gst: input.with_gst, gst_added: gstAdded,
+      ...(await (isPaid ? issueInvoice(shop.invoice_prefix, now, session) : waitForPayment(session))),
+      invoice_prefix: shop.invoice_prefix, rounded: input.round_off, gst_added: gstAdded,
       payments: input.payments.map((payment) => toPayment(payment, user, now)),
       shop: { name: shop.name, address: shop.address, phone: shop.phone, website: shop.website, email: shop.email, gstin: shop.gstin,
         state_code: shop.state_code, logo_key: shop.logo_key, signature_key: shop.signature_key },
@@ -161,7 +163,7 @@ export function invoiceService({ runInTransaction, sarees, invoices, counters, s
         throw new AppError(422, 'VALIDATION_FAILED', message, [{ field: 'amount', message }]);
       }
       const now = new Date();
-      const issued = input.amount === balance ? await issueInvoice(sale.invoice_prefix, sale.with_gst !== false, now, session) : null;
+      const issued = input.amount === balance ? await issueInvoice(sale.invoice_prefix, now, session, isWithGst(sale)) : null;
       const saved = await invoices.addPayment(id, toPayment(input, user, now), issued, session);
       logger.info({ event: 'payment_added', bill: billName(saved), amount: input.amount, user_id: String(user.id) }, 'Payment added');
       return saved;

@@ -61,17 +61,19 @@ describe('WhatsApp through MSG91', () => {
 test('the log says at the start whether MSG91 works', async () => {
   const logs = [];
   const logger = Object.fromEntries(['info', 'warn', 'error'].map((level) => [level, (...text) => logs.push([level, text.at(-1)])]));
-  const service = (origin = LIVE) => msg91Service({ authkey: 'key-secret', number: '9000000000', template: 'invoice_ready', language: 'en', appOrigin: origin, logger });
+  const service = (origin = LIVE) => msg91Service({ authkey: 'key-secret', number: '9000000000', template: 'invoice_ready', otpTemplate: 'login_code', language: 'en', appOrigin: origin, logger });
   const start = async (body, status) => {
     vi.stubGlobal('fetch', vi.fn(async () => reply(body, status)));
     await service().connect();
-    return logs.at(-1);
+    return logs.at(-2);
   };
-  const template = (status) => ({ status: 'success', data: [{ name: 'invoice_ready', languages: [{ language: 'en', status }] }] });
+  const template = (status) => ({ status: 'success', data: ['invoice_ready', 'login_code'].map((name) => ({ name, languages: [{ language: 'en', status }] })) });
   expect(await start(template('APPROVED'))).toEqual(['info', 'WhatsApp is connected through MSG91']);
   expect(await start(template('PENDING'))).toEqual(['warn', expect.stringContaining('not approved yet')]);
   expect(await start({ status: 'success', data: [] })).toEqual(['warn', expect.stringContaining('was not found')]);
-  expect(await start({ errors: 'Unauthorized' }, 401)).toEqual(['error', expect.stringContaining('MSG91_AUTHKEY')]);
+  expect(logs.at(-1)[1]).toMatch(/Forgot password.*login_code/);
+  await start({ errors: 'Unauthorized' }, 401);
+  expect(logs.at(-1)).toEqual(['error', expect.stringContaining('MSG91_AUTHKEY')]);
   await expect(service('http://localhost:5173').sendPdf({ phone: '9876543210', fileName: 'a.pdf', values: [], getLink: async () => 'http://localhost:5173/a.pdf' })).rejects.toThrow(/live website/);
   vi.unstubAllGlobals();
 });

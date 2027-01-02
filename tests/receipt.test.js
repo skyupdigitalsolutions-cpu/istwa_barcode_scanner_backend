@@ -3,7 +3,8 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
-import { gstRateFor, indianToday, settingsSchema } from '#shared';
+import { ObjectId } from 'mongodb';
+import { gstRateFor, indianToday, settingsSchema, documentTitle } from '#shared';
 import { chooseReader } from '../src/utils/receiptReaders.js';
 import { invoiceNumber } from '../src/utils/invoiceNumber.js';
 import { sale, shop, silk, startServer } from './helpers.js';
@@ -268,27 +269,31 @@ test('items can be typed on the bill, without a barcode and without stock', asyn
   await server.stop();
 }, 60000);
 
-test('a bill without GST has no tax and its own numbers', async () => {
+test('every bill has GST, and earlier bills without it stay as they were', async () => {
   const server = await startServer();
   await server.addUser('owner@shop.test', 'owner');
   const owner = await server.signIn('owner@shop.test');
   await owner.put('/settings').send({ ...shop, gst_added: true });
   const { body: saree } = await owner.post('/sarees').send({ ...silk, purchase_price: 100000 });
   const bill = (total, extra) => owner.post('/invoices').send(sale(saree.barcode, { expected_total: total, ...extra }));
-  expect((await bill(105000)).body).toMatchObject({ with_gst: true, invoice_no: expect.stringMatching(/^IST\/20\d\d-\d\d\/001$/) });
+  const { body: first } = await bill(105000);
+  expect(first).toMatchObject({ invoice_no: expect.stringMatching(/^IST\/.*\/001$/), totals: { cgst: 2500, sgst: 2500 } });
+  expect(first).not.toHaveProperty('with_gst');
+  expect((await bill(100000, { with_gst: false })).status).toBe(422);
+  // A page that is still open from before the update.
+  expect((await bill(105000, { with_gst: true })).body.invoice_no).toMatch(/^IST\/.*\/002$/);
 
-  const request = sale(saree.barcode, { expected_total: 100000, with_gst: false });
-  const { body } = await owner.post('/invoices').send(request);
-  expect(body).toMatchObject({ with_gst: false, invoice_no: expect.stringMatching(/^ISTN\/20\d\d-\d\d\/001$/), totals: { taxable: 100000, cgst: 0, sgst: 0, igst: 0, total: 100000 } });
-  expect((await owner.post('/invoices').send(request)).body._id).toBe(body._id);
-  expect((await owner.post('/invoices').send({ ...request, with_gst: true })).body.code).toBe('REQUEST_ALREADY_USED');
-
-  // A pending sale keeps its kind when it is paid later.
-  const { body: pending } = await bill(100000, { with_gst: false, payments: [] });
-  const { body: paid } = await owner.post(`/invoices/${pending._id}/payments`).send({ id: randomUUID(), method: 'cash', amount: 100000 });
-  expect(paid.invoice_no).toMatch(/^ISTN\/.*\/002$/);
-  // Tax invoices have no gap.
-  expect((await bill(105000)).body.invoice_no).toMatch(/^IST\/.*\/002$/);
+  // A sale without GST from before, paid now, and then corrected.
+  const { body: pending } = await bill(105000, { payments: [] });
+  const noTax = { gst_bp: 0, cgst: 0, sgst: 0, igst: 0, taxable: 100000, amount: 100000 };
+  await server.db.collection('invoices').updateOne({ sale_no: pending.sale_no }, { $set: { with_gst: false,
+    lines: [{ ...pending.lines[0], saree_id: new ObjectId(pending.lines[0].saree_id), ...noTax }], totals: { ...pending.totals, taxable: 100000, cgst: 0, sgst: 0, total: 100000 } } });
+  const { body: old } = await owner.post(`/invoices/${pending._id}/payments`).send({ id: randomUUID(), method: 'cash', amount: 100000 });
+  expect([old.invoice_no, documentTitle(old)]).toEqual([expect.stringMatching(/^ISTN\/.*\/001$/), 'Invoice']);
+  expect((await owner.get(`/invoices/${old._id}/pdf`)).status).toBe(200);
+  expect((await bill(100000, { replaces: old._id, items: [{ barcode: saree.barcode, qty: 1, discount: 0, gst_bp: 0 }] })).status).toBe(422);
+  const { body: corrected } = await bill(105000, { replaces: old._id });
+  expect([corrected.invoice_no, documentTitle(corrected)]).toEqual([expect.stringMatching(/^IST\/.*\/003$/), 'Tax Invoice']);
   await server.stop();
 }, 60000);
 

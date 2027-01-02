@@ -19,6 +19,7 @@ import { customerRepository } from './repositories/customer.repository.js';
 import { followUpRepository } from './repositories/followUp.repository.js';
 import { invoiceRepository } from './repositories/invoice.repository.js';
 import { notebookRepository } from './repositories/notebook.repository.js';
+import { passwordResetRepository } from './repositories/passwordReset.repository.js';
 import { pictureRepository } from './repositories/picture.repository.js';
 import { purchaseRepository } from './repositories/purchase.repository.js';
 import { reportRepository } from './repositories/report.repository.js';
@@ -34,6 +35,7 @@ import { invoiceService as createInvoiceService } from './services/invoice.servi
 import { invoicePdfService } from './services/invoicePdf.service.js';
 import { msg91Service } from './services/msg91.service.js';
 import { notebookService } from './services/notebook.service.js';
+import { passwordResetService } from './services/passwordReset.service.js';
 import { phoneScannerService } from './services/phoneScanner.service.js';
 import { photoService } from './services/photo.service.js';
 import { purchaseService } from './services/purchase.service.js';
@@ -77,6 +79,7 @@ export function createContainer({ client, db, hasTransactions, config, logger })
   const shareInvoice = shareInvoiceService({ invoices, whatsapp, appOrigin: config.appOrigin, logger,
     invoicePdf: invoicePdfService({ photos, settings: settingsService, logger }) });
   const authService = createAuthService({ users, tokens, logger });
+  const passwordReset = passwordResetService({ users, resets: passwordResetRepository(db), whatsapp, secret: config.jwtSecret, logger });
   const userService = createUserService({ runInTransaction, users, counters, logger });
 
   const barcodeService = createBarcodeService();
@@ -91,7 +94,7 @@ export function createContainer({ client, db, hasTransactions, config, logger })
     photoDir: config.photoDir,
     requireAuth: requireAuth({ tokens, users }),
     controllers: {
-      auth: authController({ authService, secureCookie: config.secureCookie }),
+      auth: authController({ authService, passwordReset, secureCookie: config.secureCookie }),
       barcode: barcodeController({ barcodeService }),
       customer: customerController({ customerService }),
       followUp: followUpController({ followUpService }),

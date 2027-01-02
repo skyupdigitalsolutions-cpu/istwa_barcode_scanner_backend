@@ -31,6 +31,7 @@ const schema = z.object({
   WHATSAPP_PIN: emptyAsUndefined,
   WHATSAPP_TEMPLATE: emptyAsUndefined,
   WHATSAPP_LANGUAGE: emptyAsUndefined,
+  WHATSAPP_OTP_TEMPLATE: emptyAsUndefined,
   FRONTEND_DIR: z.string().optional().transform((dir) => (dir ? path.resolve(dir) : null)),
 });
 
@@ -56,7 +57,8 @@ export function readConfig(source = process.env) {
     proxySecret: env.PROXY_SECRET,
     photoDir: env.PHOTO_DIR,
     receipt: chooseReader(env),
-    whatsapp: { token: env.WHATSAPP_TOKEN, phoneId: env.WHATSAPP_PHONE_ID, pin: env.WHATSAPP_PIN, template: env.WHATSAPP_TEMPLATE ?? 'invoice_ready', language: env.WHATSAPP_LANGUAGE ?? 'en' },
+    whatsapp: { token: env.WHATSAPP_TOKEN, phoneId: env.WHATSAPP_PHONE_ID, pin: env.WHATSAPP_PIN, template: env.WHATSAPP_TEMPLATE ?? 'invoice_ready', language: env.WHATSAPP_LANGUAGE ?? 'en',
+      otpTemplate: env.WHATSAPP_OTP_TEMPLATE ?? 'login_code' },
     msg91: { authkey: env.MSG91_AUTHKEY, number: env.MSG91_WHATSAPP_NUMBER, namespace: env.MSG91_NAMESPACE },
     frontendDir: env.FRONTEND_DIR,
   };

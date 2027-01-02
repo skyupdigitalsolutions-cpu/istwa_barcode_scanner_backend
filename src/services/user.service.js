@@ -1,6 +1,7 @@
 import argon2 from 'argon2';
 import { OWNER } from '#shared';
 import { AppError } from '../utils/AppError.js';
+import { emptyAsNull } from '../utils/emptyAsNull.js';
 
 export function userService({ runInTransaction, users, counters, logger }) {
   return {
@@ -8,7 +9,7 @@ export function userService({ runInTransaction, users, counters, logger }) {
 
     async create({ password, ...input }) {
       const now = new Date();
-      const user = await users.insert({ ...input, password_hash: await argon2.hash(password),
+      const user = await users.insert({ ...emptyAsNull(['phone'], input), password_hash: await argon2.hash(password),
         active: true, token_version: 1, created_at: now, updated_at: now });
       logger.info({ event: 'user_created', user_id: String(user._id) }, 'User created');
       return user;
@@ -22,7 +23,7 @@ export function userService({ runInTransaction, users, counters, logger }) {
         const before = await users.findById(id, session);
         if (!before) throw new AppError(404, 'NOT_FOUND', 'This login was not found. Refresh the list.');
 
-        const change = { ...input, ...(passwordHash && { password_hash: passwordHash }) };
+        const change = { ...emptyAsNull(['phone'], input), ...(passwordHash && { password_hash: passwordHash }) };
         const endSessions = Boolean(passwordHash) || !input.active || input.role !== before.role;
         const staysOwner = input.active && input.role === OWNER;
         if (!staysOwner && (await users.countOtherOwners(id, session)) === 0) {
