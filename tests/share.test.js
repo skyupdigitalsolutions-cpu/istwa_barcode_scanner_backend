@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import supertest from 'supertest';
+import { whatsappService } from '../src/services/whatsapp.service.js';
 import { ORIGIN, sale, shop, silk, startServer } from './helpers.js';
 
 const pdf = (request) => request.buffer(true).parse((res, done) => {
@@ -76,6 +77,39 @@ describe('giving an invoice to the customer', () => {
     expect(JSON.parse(message.body)).toMatchObject({ to: '919876543210', type: 'template', template: { name: 'invoice_ready', language: { code: 'en' }, components: [
       { type: 'header', parameters: [{ type: 'document', document: { id: 'media-1' } }] },
       { type: 'body', parameters: [{ text: 'Asha' }, { text: invoice.invoice_no }, { text: '₹2,500.00' }] }] } });
+  });
+
+  test('the server connects a new number with the PIN, once', async () => {
+    const logs = [];
+    const logger = Object.fromEntries(['info', 'warn', 'error'].map((level) => [level, (...text) => logs.push([level, text.at(-1)])]));
+    const calls = [];
+    let status = 'PENDING';
+    let refuse = false;
+    vi.stubGlobal('fetch', vi.fn(async (url, options) => {
+      calls.push([url, options.body]);
+      if (url.endsWith('/register') && refuse) return reply({ error: { code: 133005 } }, 400);
+      if (url.endsWith('/register')) status = 'CONNECTED';
+      return reply(options.method === 'GET' ? { display_phone_number: '+91 90000 00000', status } : { success: true });
+    }));
+    const start = (pin) => whatsappService({ token: 'wa-secret', phoneId: '555', pin, logger }).connect();
+    await start();
+    expect(logs.at(-1)).toEqual(['warn', expect.stringContaining('WHATSAPP_PIN')]);
+    await start('12ab');
+    expect(logs.at(-1)).toEqual(['error', expect.stringContaining('exactly 6 digits')]);
+    refuse = true;
+    await start('111111');
+    expect(logs.at(-1)).toEqual(['error', expect.stringContaining('PIN is wrong')]);
+    refuse = false;
+    await start('123456');
+    expect(calls.at(-1)[0]).toMatch(/graph\.facebook\.com\/v27\.0\/555\/register$/);
+    expect(JSON.parse(calls.at(-1)[1])).toEqual({ messaging_product: 'whatsapp', pin: '123456' });
+    const count = calls.length;
+    await start('123456');
+    expect(calls).toHaveLength(count + 1);
+    expect(logs.at(-1)).toEqual(['info', 'WhatsApp is connected']);
+    await whatsappService({ logger }).connect();
+    expect(calls).toHaveLength(count + 1);
+    expect(JSON.stringify(logs)).not.toMatch(/wa-secret|123456/);
   });
 
   test('problems of WhatsApp have clear messages and never show the key', async () => {

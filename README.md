@@ -104,6 +104,8 @@ tests/
 - `src/pdf/` draws the A4 invoice as a PDF. Change it together with `InvoicePrintA4.jsx` in the frontend. The font is Noto Sans (see its license file).
 - Send on WhatsApp: with `WHATSAPP_TOKEN` and `WHATSAPP_PHONE_ID` the PDF is sent with the WhatsApp Cloud API. The approved template
   `invoice_ready` (category Utility, language English `en`) has a document header and three values: name, invoice number, total.
+  Paid invoices are sent automatically when `whatsapp_auto` is on in Settings. A new shop number is connected
+  when the server starts, with `WHATSAPP_PIN` (6 digits; Meta allows this only through the API). The log says whether it worked.
   Without these, the button opens WhatsApp with a private link (`/api/shared-invoices/...`). A cancelled invoice closes its link.
 - The logo and the signature are stored in MongoDB (`pictures`). Photos of sarees are files in `PHOTO_DIR`, which needs a permanent disk (a Railway volume at `/data`).
 - A bill without GST (`with_gst: false`) has its own numbers, `ISTN/2026-27/001`.

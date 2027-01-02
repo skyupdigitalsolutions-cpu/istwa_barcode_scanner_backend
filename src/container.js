@@ -83,6 +83,7 @@ export function createContainer({ client, db, hasTransactions, config, logger })
   return {
     db,
     addOldCustomers: customerService.addFromOldBills,
+    connectWhatsapp: whatsapp.connect,
     keepPictures: settingsService.keepPictures,
     renewOldBarcodes: sareeService.renewOldBarcodes,
     photoDir: config.photoDir,

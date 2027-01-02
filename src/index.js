@@ -21,6 +21,7 @@ async function start() {
   const server = app.listen(config.port, (error) => {
     if (error) throw error;
     logger.info(`Server is running on port ${config.port}`);
+    container.connectWhatsapp();
   });
 
   const stop = () => {
