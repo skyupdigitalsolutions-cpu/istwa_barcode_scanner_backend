@@ -53,14 +53,14 @@ export function whatsappService({ token, phoneId, pin, template, language, logge
     return (await call('/media', { body: form })).id;
   }
 
-  const notSetUp = () => new AppError(503, 'WHATSAPP_NOT_SET_UP', 'Sending by WhatsApp is not set up yet. Add WHATSAPP_TOKEN and WHATSAPP_PHONE_ID on the server.');
+  const notSetUp = () => new AppError(503, 'WHATSAPP_NOT_SET_UP', 'Sending by WhatsApp is not set up yet. Add MSG91_AUTHKEY and MSG91_WHATSAPP_NUMBER on the server.');
 
   return {
     isReady,
     // Runs when the server starts. Meta lets a new number send only after it was registered with a PIN,
     // and that is not possible on Meta's own pages. A problem is written to the log and never stops the server.
     async connect() {
-      if (!isReady) return logger.info('WhatsApp is not set up: WHATSAPP_TOKEN or WHATSAPP_PHONE_ID is empty');
+      if (!isReady) return logger.info('WhatsApp is not set up: MSG91_AUTHKEY or MSG91_WHATSAPP_NUMBER is empty');
       try {
         const { status, display_phone_number: number, verified_name: name } = await call('?fields=status,display_phone_number,verified_name', { method: 'GET', noAnswer: NO_START });
         if (status === 'CONNECTED') return logger.info({ number, name }, 'WhatsApp is connected');
@@ -73,9 +73,9 @@ export function whatsappService({ token, phoneId, pin, template, language, logge
       }
     },
     // 'values' fill {{1}}, {{2}}, ... of the template.
-    async sendPdf({ phone, file, fileName, values }) {
+    async sendPdf({ phone, fileName, values, getFile }) {
       if (!isReady) throw notSetUp();
-      const id = await upload(file, fileName);
+      const id = await upload(await getFile(), fileName);
       const { messages } = await call('/messages', { headers: JSON_TYPE, body: JSON.stringify({
         messaging_product: 'whatsapp', recipient_type: 'individual', to: `91${phone}`, type: 'template',
         template: { name: template, language: { code: language }, components: [

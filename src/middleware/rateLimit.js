@@ -30,7 +30,8 @@ export const createLimits = () => ({
   receipt: createLimit({ windowMs: 60 * MINUTE, limit: 40, keyGenerator: (req) => String(req.user.id) }),
   // Every message costs money and reaches a customer.
   whatsapp: createLimit({ windowMs: 60 * MINUTE, limit: 100, keyGenerator: (req) => String(req.user.id) }),
-  sharedInvoice: createLimit({ windowMs: 15 * MINUTE, limit: 40 }),
+  // MSG91 fetches the invoices of all customers from a few addresses. The secret in the link cannot be guessed.
+  sharedInvoice: createLimit({ windowMs: 15 * MINUTE, limit: 300 }),
   // Wrong notebook codes: per person and notebook.
   notebook: createLimit({ windowMs: 15 * MINUTE, limit: 8, skipSuccessfulRequests: true,
     keyGenerator: (req) => `${req.user.id}|${req.params.id}` }),

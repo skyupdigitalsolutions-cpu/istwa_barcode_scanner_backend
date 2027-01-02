@@ -102,11 +102,12 @@ tests/
 - GST is added on top of the selling price, or is inside it: "Add GST on top of the selling price" in Settings (`gst_added`). Each bill keeps its own way.
 - A saree has no GST rate. A bill takes the usual rate from Settings (`src/shared/gst/gstRate.js`), and it can be changed on the bill.
 - `src/pdf/` draws the A4 invoice as a PDF. Change it together with `InvoicePrintA4.jsx` in the frontend. The font is Noto Sans (see its license file).
-- Send on WhatsApp: with `WHATSAPP_TOKEN` and `WHATSAPP_PHONE_ID` the PDF is sent with the WhatsApp Cloud API. The approved template
-  `invoice_ready` (category Utility, language English `en`) has a document header and three values: name, invoice number, total.
-  Paid invoices are sent automatically when `whatsapp_auto` is on in Settings. A new shop number is connected
-  when the server starts, with `WHATSAPP_PIN` (6 digits; Meta allows this only through the API). The log says whether it worked.
-  Without these, the button opens WhatsApp with a private link (`/api/shared-invoices/...`). A cancelled invoice closes its link.
+- Send on WhatsApp: with `MSG91_AUTHKEY` and `MSG91_WHATSAPP_NUMBER` invoices are sent through MSG91 (`src/services/msg91.service.js`).
+  MSG91 fetches the PDF from a secret link, so this works only on the live website, and IP security must be off for the key
+  (Railway has no fixed address). The approved template `invoice_ready` (Utility, English `en`) has a document header and three values:
+  name, invoice number, total. Paid invoices are sent automatically when `whatsapp_auto` is on in Settings. The log says at the start whether it works.
+- Without MSG91, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID` and `WHATSAPP_PIN` connect directly to Meta. Without both, the button opens WhatsApp
+  with a private link (`/api/shared-invoices/...`). A cancelled invoice closes its link.
 - The logo and the signature are stored in MongoDB (`pictures`). Photos of sarees are files in `PHOTO_DIR`, which needs a permanent disk (a Railway volume at `/data`).
 - A bill without GST (`with_gst: false`) has its own numbers, `ISTN/2026-27/001`.
 - Invoice numbers look like `IST/2026-27/001` and start again every April (`src/utils/invoiceNumber.js`). GST allows 16 characters, so after 9,999 bills in a year the year gets shorter.

@@ -24,7 +24,8 @@ export function createRoutes({ controllers, requireAuth, photoDir, db }, limits)
   router.use('/sarees', sareeRoutes({ controller: controllers.saree, requireAuth }));
   router.use('/barcodes', barcodeRoutes({ controller: controllers.barcode, requireAuth }));
   router.use('/invoices', invoiceRoutes({ controller: controllers.invoice, share: controllers.shareInvoice, requireAuth, limits }));
-  router.get('/shared-invoices/:secret', limits.sharedInvoice, controllers.shareInvoice.open);
+  // WhatsApp services want an address that ends with the name of the file. The name itself is not checked.
+  router.get(['/shared-invoices/:secret', '/shared-invoices/:secret/:name'], limits.sharedInvoice, controllers.shareInvoice.open);
   router.use('/purchases', purchaseRoutes({ controller: controllers.purchase, requireAuth, limits }));
   router.use('/customers', customerRoutes({ controller: controllers.customer, requireAuth }));
   router.use('/follow-ups', followUpRoutes({ controller: controllers.followUp, requireAuth }));

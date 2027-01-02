@@ -24,14 +24,14 @@ export const silk = { name: 'Kanchipuram Silk', sku: 'KS-1', purchase_price: 250
 // Editing a saree does not change its stock.
 export const silkEdit = (extra) => ({ ...silk, ...extra, stock: undefined });
 
-export async function startServer({ single = false, receipt = {}, whatsapp = {} } = {}) {
+export async function startServer({ single = false, receipt = {}, whatsapp = {}, ...more } = {}) {
   const mongo = single ? await MongoMemoryServer.create()
     : await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   const { client, db, hasTransactions } = await connectDatabase({ mongoUri: mongo.getUri(), dbName: 'test' });
   await prepareDatabase(db);
   await db.collection('settings').insertOne({ _id: 'shop', margin_rules: NO_MARGIN }, { bypassDocumentValidation: true });
   const config = { env: 'production', jwtSecret: 'x'.repeat(40), appOrigin: ORIGIN, secureCookie: true, trustProxy: 1,
-    photoDir: await mkdtemp(path.join(os.tmpdir(), 'istwa-')), frontendDir: null, receipt, whatsapp };
+    photoDir: await mkdtemp(path.join(os.tmpdir(), 'istwa-')), frontendDir: null, receipt, whatsapp, ...more };
   const logger = createLogger('test');
   const container = () => createContainer({ client, db, hasTransactions, config, logger });
   const build = () => createApp({ config, logger, container: container() });

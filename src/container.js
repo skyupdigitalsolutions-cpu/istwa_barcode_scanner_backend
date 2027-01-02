@@ -32,6 +32,7 @@ import { customerService as createCustomerService } from './services/customer.se
 import { followUpService as createFollowUpService } from './services/followUp.service.js';
 import { invoiceService as createInvoiceService } from './services/invoice.service.js';
 import { invoicePdfService } from './services/invoicePdf.service.js';
+import { msg91Service } from './services/msg91.service.js';
 import { notebookService } from './services/notebook.service.js';
 import { phoneScannerService } from './services/phoneScanner.service.js';
 import { photoService } from './services/photo.service.js';
@@ -65,7 +66,8 @@ export function createContainer({ client, db, hasTransactions, config, logger })
   const notebooks = notebookRepository(db);
   const trash = trashRepository(db);
 
-  const whatsapp = whatsappService({ ...config.whatsapp, logger });
+  const whatsapp = config.msg91?.authkey && config.msg91.number
+    ? msg91Service({ ...config.whatsapp, ...config.msg91, appOrigin: config.appOrigin, logger }) : whatsappService({ ...config.whatsapp, logger });
   const settingsService = createSettingsService({ settings: settingsRepository(db), photos, whatsapp, logger });
   const sareeService = createSareeService({ runInTransaction, sarees, counters, settings: settingsService, photos, trash, logger });
   const customerService = createCustomerService({ runInTransaction, customers, invoices, trash, logger });
