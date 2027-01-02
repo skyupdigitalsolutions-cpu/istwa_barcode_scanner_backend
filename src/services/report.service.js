@@ -35,7 +35,7 @@ export function reportService({ reports, settings }) {
         sales: { amount: sum(sales, 'sales'), bills: sum(sales, 'bills'), pieces: sum(sales, 'pieces'), previous: sum(earlier, 'sales') },
         collected: { amount: sum(collections, 'amount'), methods },
         pending: plain(pending, { bills: 0, balance: 0 }),
-        purchases: plain(purchases, { pieces: 0, amount: 0 }),
+        purchases: plain(purchases, { pieces: 0, amount: 0, gst: 0 }),
         stock: plain(stock, { designs: 0, pieces: 0, cost: 0, low: 0 }),
         days: [...days.values()].sort((a, b) => b.date.localeCompare(a.date)),
         sarees: topSarees,

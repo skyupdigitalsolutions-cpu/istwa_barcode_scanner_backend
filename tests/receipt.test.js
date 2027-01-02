@@ -40,7 +40,7 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     vi.stubGlobal('fetch', fake);
     return fake;
   };
-  const row = (extra) => ({ name: 'Maha Pattu', fabric: 'Silk', hsn: '540752', qty: 17, price: 52000, ...extra });
+  const row = (extra) => ({ name: 'Maha Pattu', fabric: 'Silk', region: 'Banaras', hsn: '540752', qty: 17, price: 52000, ...extra });
   const receive = (extra) => owner.post('/purchases/receive').send({ id: randomUUID(), date: today, supplier: 'REENA TEX', invoice_no: randomUUID(), rows: [row()], ...extra });
 
   test('a receipt becomes rows in our own form, and nothing is saved yet', async () => {
@@ -98,11 +98,11 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     const { body } = await receive({ rows: [row({ region: 'Gadwal' }), row({ name: 'Riya', fabric: 'Cotton', hsn: '', qty: 8, price: 60000 })] });
     expect(body.results.map((r) => [r.saree.barcode, r.saree.stock, r.saree.price, r.is_new])).toEqual([['IST-SIL-001', 17, 52000, true], ['IST-COT-001', 8, 60000, true]]);
 
-    expect(body.results.map((r) => r.saree.region)).toEqual(['Gadwal', null]);
+    expect(body.results.map((r) => r.saree.region)).toEqual(['Gadwal', 'Banaras']);
     stub(says(answer));
     const found = (await read()).body.rows[1].saree;
     expect(found.barcode).toBe('IST-SIL-001');
-    const second = (await receive({ rows: [row({ saree_id: found._id, fabric: '', qty: 3, price: 55000 })] })).body.results[0];
+    const second = (await receive({ rows: [row({ saree_id: found._id, fabric: '', region: '', qty: 3, price: 55000 })] })).body.results[0];
     expect(second).toMatchObject({ is_new: false, qty: 3, old_selling_price: 52000, saree: { stock: 20, price: 55000, purchase_price: 55000 } });
     expect((await owner.get('/purchases')).body.total).toBe(3);
   });
@@ -116,6 +116,24 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
     expect(await fabrics(rows)).toEqual([...named, ['Polyester', 'hsn'], ...others]);
     await receive({ rows: [row({ name: 'Riya Soft', fabric: 'Georgette', price: 60000 })] });
     expect(await fabrics(rows)).toEqual([...named, ['Georgette', 'before'], ...others]);
+  });
+
+  test('the GST of a receipt is saved with the purchase', async () => {
+    expect((await receive({ rows: [row({ region: '' })] })).body.fields).toEqual([{ field: 'rows.0.region', message: 'Region is required' }]);
+    const before = (await owner.get(`/reports?from=${today}&to=${today}`)).body.purchases;
+    const latest = async () => (await owner.get('/purchases')).body.rows[0];
+    const { body } = await receive({ gst_bp: 500, rows: [row({ name: 'With GST' })] });
+    expect(body.results[0].saree).toMatchObject({ purchase_price: 52000, price: 52000 });
+    expect(await latest()).toMatchObject({ name: 'With GST', price: 52000, qty: 17, gst_bp: 500, gst: 44200 });
+    const after = (await owner.get(`/reports?from=${today}&to=${today}`)).body.purchases;
+    expect([after.amount - before.amount, after.gst - before.gst]).toEqual([17 * 52000 + 44200, 44200]);
+
+    // The GST can also be part of the cost. The purchase keeps the price of the receipt.
+    const costly = (await receive({ gst_bp: 500, add_gst: true, rows: [row({ name: 'GST in cost' })] })).body.results[0].saree;
+    expect(costly).toMatchObject({ purchase_price: 54600, price: 54600 });
+    expect(await latest()).toMatchObject({ name: 'GST in cost', price: 52000, gst: 44200 });
+    await receive({ rows: [row({ name: 'No GST' })] });
+    expect(await latest()).not.toHaveProperty('gst');
   });
 
   test('the same receipt is never added twice', async () => {
@@ -266,6 +284,20 @@ test('items can be typed on the bill, without a barcode and without stock', asyn
   expect(report.sarees).toMatchObject([{ name: 'Handmade', pieces: 2 }]);
   await owner.post(`/invoices/${corrected._id}/cancel`).send({ reason: 'Test is over' });
   expect((await owner.get(`/invoices/${corrected._id}`)).body.status).toBe('cancelled');
+  await server.stop();
+}, 60000);
+
+test('a saree of the list cannot be typed by hand to sell more than the stock', async () => {
+  const server = await startServer();
+  await server.addUser('owner@shop.test', 'owner');
+  const owner = await server.signIn('owner@shop.test');
+  await owner.put('/settings').send(shop);
+  const { body: saree } = await owner.post('/sarees').send({ ...silk, purchase_price: 100000, stock: 1 });
+  const typed = (name) => owner.post('/invoices').send(sale(saree.barcode, { expected_total: 100000, items: [{ manual: { name, price: 100000 }, qty: 1, discount: 0 }] }));
+  expect((await typed(saree.name.toUpperCase())).body.code).toBe('USE_BARCODE');
+  expect((await typed('Blouse piece')).status).toBe(201);
+  const two = { items: [{ barcode: saree.barcode, qty: 2, discount: 0 }], expected_total: 200000 };
+  expect((await owner.post('/invoices').send(sale(saree.barcode, two))).body.code).toBe('NOT_ENOUGH_STOCK');
   await server.stop();
 }, 60000);
 

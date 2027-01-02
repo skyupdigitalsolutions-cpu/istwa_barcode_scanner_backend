@@ -20,7 +20,7 @@ export const shop = { name: 'ISTWA Saree', address: '1 Main Road, Pune', gstin: 
   state_code: '27', invoice_prefix: 'IST', gst_rates: [500, 1800], max_discount_bp: 1000,
   // The tests use prices with GST inside, except where they say otherwise.
   gst_added: false, label_size: 'md', invoice_paper: 'a4', margin_rules: NO_MARGIN };
-export const silk = { name: 'Kanchipuram Silk', sku: 'KS-1', purchase_price: 250000, hsn: '5007', fabric: 'Pure silk', stock: 1000 };
+export const silk = { name: 'Kanchipuram Silk', sku: 'KS-1', purchase_price: 250000, hsn: '5007', fabric: 'Pure silk', region: 'Gadwal', stock: 1000 };
 // Editing a saree does not change its stock.
 export const silkEdit = (extra) => ({ ...silk, ...extra, stock: undefined });
 

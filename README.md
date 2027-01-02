@@ -112,6 +112,8 @@ tests/
 - Without MSG91, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID` and `WHATSAPP_PIN` connect directly to Meta. Without both, the button opens WhatsApp
   with a private link (`/api/shared-invoices/...`). A cancelled invoice closes its link.
 - The logo and the signature are stored in MongoDB (`pictures`). Photos of sarees are files in `PHOTO_DIR`, which needs a permanent disk (a Railway volume at `/data`).
+- The GST of a receipt is saved with each purchase (`gst_bp`, `gst`); `price` is before GST. With `add_gst` it is also part of the cost of the saree.
+- A bill never takes more pieces than the stock, and a saree of the list cannot be typed by hand.
 - Every bill has GST. Bills that were saved without it earlier (`with_gst: false`, numbers `ISTN/2026-27/001`) still open and print as they were.
 - Invoice numbers look like `IST/2026-27/001` and start again every April (`src/utils/invoiceNumber.js`). GST allows 16 characters, so after 9,999 bills in a year the year gets shorter.
 - Scan receipt: `src/services/receipt.service.js` sends the photo or PDF to an AI service and gives back rows to check. It needs

@@ -1,4 +1,4 @@
-import { notEnoughStock } from '../utils/stockErrors.js';
+import { notEnoughStock, useBarcode } from '../utils/stockErrors.js';
 
 // Sarees without a stock number are not counted, so they can always be sold.
 export function stockService({ sarees }) {
@@ -11,6 +11,10 @@ export function stockService({ sarees }) {
   }
 
   return {
+    async assertNotInList(name, session) {
+      if (await sarees.findCountedByName(name, session)) throw useBarcode(name);
+    },
+
     // For a corrected bill, the pieces of the old bill come back first. Everything is checked before anything changes.
     async take(lines, oldLines, session) {
       const needed = [...addUp(addUp(new Map(), lines, 1), oldLines, -1)].filter(([, { qty }]) => qty !== 0);

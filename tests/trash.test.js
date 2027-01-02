@@ -60,7 +60,7 @@ describe.each([['replica set', false], ['normal MongoDB on one computer', true]]
   });
 
   test('a receipt that was scanned again cannot be restored on top', async () => {
-    const receive = () => owner.post('/purchases/receive').send({ id: crypto.randomUUID(), date: '2026-07-01', supplier: 'REENA TEX', invoice_no: 'R-7', rows: [{ name: 'Twice', fabric: 'Silk', qty: 3, price: 50000 }] });
+    const receive = () => owner.post('/purchases/receive').send({ id: crypto.randomUUID(), date: '2026-07-01', supplier: 'REENA TEX', invoice_no: 'R-7', rows: [{ name: 'Twice', fabric: 'Silk', region: 'Gadwal', qty: 3, price: 50000 }] });
     const first = (await receive()).body.results[0].saree;
     const { rows: [purchase] } = (await owner.get('/purchases?search=Twice')).body;
     await owner.delete(`/purchases/${purchase._id}`);

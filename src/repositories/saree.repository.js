@@ -38,6 +38,7 @@ export function sareeRepository(db) {
     findByNames: (names) => collection.find({ name: { $in: names }, active: true }).collation({ locale: 'en', strength: 2 }).sort({ created_at: -1 }).toArray(),
     fabricsOfHsn: (codes) => collection.find({ hsn: { $in: codes }, fabric: { $type: 'string' } })
       .project({ name: 1, hsn: 1, fabric: 1 }).sort({ created_at: -1 }).limit(1000).toArray(),
+    findCountedByName: (name, session) => collection.findOne({ name, deleted: null, stock: { $type: 'number' } }, { session, collation: { locale: 'en', strength: 2 } }),
     findByCode: (code, session) => collection.findOne({ deleted: null, $or: [{ barcode: withDashes(code) }, { old_barcode: code }, { sku: code }] }, { session }),
     setPrices: (id, prices, session) => collection.updateOne({ _id: new ObjectId(id) }, { $set: prices }, { session }),
     findWithoutMrp: () => collection.find({ mrp: null, deleted: null }).project({ price: 1, purchase_price: 1 }).toArray(),

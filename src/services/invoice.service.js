@@ -53,6 +53,7 @@ export function invoiceService({ runInTransaction, sarees, invoices, counters, s
     const lines = [];
     for (const item of items) {
       if (item.manual) {
+        if (!oldLines.some((line) => line.manual && line.name === item.manual.name)) await stock.assertNotInList(item.manual.name, session);
         lines.push(manualLine(item, shop, oldLines));
         continue;
       }

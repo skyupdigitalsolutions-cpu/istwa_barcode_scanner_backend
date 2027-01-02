@@ -208,7 +208,8 @@ test('emptied fields are cleared', async () => {
   const { body } = await owner.post('/sarees').send({ ...silk, mrp: 300000, colour: 'Red', region: 'Gadwal' });
   expect(body.region).toBe('Gadwal');
   expect((await owner.get('/sarees?search=gadwal')).body.total).toBe(1);
-  expect((await owner.put(`/sarees/${body._id}`).send(silkEdit({ sku: '', colour: '', region: '' }))).body).toMatchObject({ mrp: null, colour: null, region: null, sku: null });
+  expect((await owner.put(`/sarees/${body._id}`).send(silkEdit({ sku: '', colour: '' }))).body).toMatchObject({ mrp: null, colour: null, sku: null });
+  expect((await owner.put(`/sarees/${body._id}`).send(silkEdit({ region: ' ' }))).body.fields).toEqual([{ field: 'region', message: 'Region is required' }]);
   await server.stop();
 }, 60000);
 

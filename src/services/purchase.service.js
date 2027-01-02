@@ -1,4 +1,4 @@
-import { mrpFor, sellingPriceFor } from '#shared';
+import { gstOn, mrpFor, sellingPriceFor } from '#shared';
 import { AppError } from '../utils/AppError.js';
 import { rowRef } from '../utils/rowRef.js';
 import { trashItem } from '../utils/trashItem.js';
@@ -30,9 +30,11 @@ export function purchaseService({ runInTransaction, sarees, sareeService, purcha
     return addToStock(saree, input, user, { ref }, rules, session);
   }
 
-  async function addToStock(saree, input, user, { ref, ...extra }, rules, session) {
-    const prices = newPrices(saree, input.price, rules);
-    const purchase = await purchases.insert({ ...input, saree_id: saree._id, barcode: saree.barcode, name: saree.name,
+  // "price" is before GST. "cost" is what one piece costs the shop: with GST only when the person chose that on a receipt.
+  async function addToStock(saree, { gst_bp: gstBp, ...input }, user, { ref, cost = input.price, ...extra }, rules, session) {
+    const prices = newPrices(saree, cost, rules);
+    const gst = gstBp > 0 && { gst_bp: gstBp, gst: gstOn(input.price * input.qty, gstBp) };
+    const purchase = await purchases.insert({ ...input, ...gst, saree_id: saree._id, barcode: saree.barcode, name: saree.name,
       ...(prices.price && { old_selling_price: saree.price, new_selling_price: prices.price }), ...(ref && { ref }), ...extra, created_by: user.id, created_by_name: user.name, created_at: new Date() }, session);
     await sarees.changeStock(saree._id, input.qty, session);
     if (prices.purchase_price !== undefined) await sarees.setPrices(saree._id, prices, session);
@@ -55,12 +57,13 @@ export function purchaseService({ runInTransaction, sarees, sareeService, purcha
     is_new: Boolean(purchase.is_new_saree), old_selling_price: purchase.old_selling_price });
 
   // Works out every selling price before anything is saved, so one wrong row saves nothing.
-  async function priceRows(rows) {
+  async function priceRows(rows, gstInCost) {
     const priced = [];
-    for (const [index, row] of rows.entries()) {
+    for (const [index, line] of rows.entries()) {
+      const row = { ...line, cost: line.price + gstOn(line.price, gstInCost) };
       if (row.saree_id) priced.push(row);
       else {
-        const prices = await sareeService.pricesFor({ purchase_price: row.price }).catch((error) => {
+        const prices = await sareeService.pricesFor({ purchase_price: row.cost }).catch((error) => {
           throw new AppError(error.status, error.code, error.message, [{ field: `rows.${index}.price`, message: error.message }]);
         });
         priced.push({ ...row, prices });
@@ -69,18 +72,18 @@ export function purchaseService({ runInTransaction, sarees, sareeService, purcha
     return priced;
   }
 
-  async function receiveRow({ saree_id: id, name, region, fabric, hsn, qty, price, prices }, details, user, rules, session) {
+  async function receiveRow({ saree_id: id, name, region, fabric, hsn, qty, price, cost, prices }, details, user, rules, session) {
     const saree = id ? await sarees.findById(id, session)
-      : await sareeService.insert({ name, region, fabric, hsn, purchase_price: price, ...prices, stock: 0 }, user, session);
+      : await sareeService.insert({ name, region, fabric, hsn, purchase_price: cost, ...prices, stock: 0 }, user, session);
     if (!saree || saree.deleted) throw new AppError(409, 'NOT_FOUND', `${name} was not found in your sarees. Add it as a new saree.`);
     const { ref, receipt_id, ...input } = details;
-    return addToStock(saree, { ...input, qty, price }, user, { ref, receipt_id, is_new_saree: !id }, rules, session);
+    return addToStock(saree, { ...input, qty, price }, user, { ref, cost, receipt_id, is_new_saree: !id }, rules, session);
   }
 
   return {
     // A whole receipt: new sarees are created, and all pieces go into stock. All of it is saved, or nothing.
-    async receive({ id, rows, ...details }, user) {
-      const priced = await priceRows(rows);
+    async receive({ id, rows, add_gst: isGstInCost, ...details }, user) {
+      const priced = await priceRows(rows, isGstInCost ? details.gst_bp : 0);
       const { margin_rules: rules } = await settings.get();
       return runInTransaction(async (session) => {
         let saved = await purchases.findByReceipt(id, session);

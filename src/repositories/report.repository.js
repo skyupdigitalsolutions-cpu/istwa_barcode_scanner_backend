@@ -38,7 +38,8 @@ export function reportRepository(db) {
       { $group: { _id: null, bills: { $sum: 1 }, balance: { $sum: { $subtract: ['$totals.total', { $sum: '$payments.amount' }] } } } }]),
 
     purchases: ({ from, to }) => run('purchases', [{ $match: { date: { $gte: from, $lte: to } } },
-      { $group: { _id: null, pieces: { $sum: '$qty' }, amount: { $sum: { $multiply: ['$qty', { $ifNull: ['$price', 0] }] } } } }]),
+      { $group: { _id: null, pieces: { $sum: '$qty' }, gst: { $sum: { $ifNull: ['$gst', 0] } },
+        amount: { $sum: { $add: [{ $multiply: ['$qty', { $ifNull: ['$price', 0] }] }, { $ifNull: ['$gst', 0] }] } } } }]),
 
     stock: (limit) => run('sarees', [{ $match: { active: true } },
       { $group: { _id: null, designs: { $sum: 1 }, pieces: { $sum: '$stock' },

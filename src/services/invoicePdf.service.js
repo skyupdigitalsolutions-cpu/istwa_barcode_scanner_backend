@@ -3,7 +3,7 @@ import { billName, documentTitle } from '#shared';
 import { drawFooter } from '../pdf/footer.js';
 import { drawHeader } from '../pdf/header.js';
 import { drawItems } from '../pdf/items.js';
-import { createPage, LOGO, toBuffer, WIDE_LOGO } from '../pdf/page.js';
+import { createPage, LOGO, MARK, toBuffer } from '../pdf/page.js';
 
 // Makes the A4 invoice as a PDF file, in the same design as the one on the screen.
 export function invoicePdfService({ photos, settings, logger }) {
@@ -26,11 +26,10 @@ export function invoicePdfService({ photos, settings, logger }) {
     async create(invoice) {
       const current = await settings.get();
       const { shop } = invoice;
-      const [logo, signature] = await Promise.all([
-        picture(current.logo_key, shop.logo_key), picture(shop.signature_key, current.signature_key)]);
-      const doc = createPage(`${documentTitle(invoice)} ${billName(invoice)}`, logo ?? LOGO);
+      const logo = await picture(current.logo_key, shop.logo_key);
+      const doc = createPage(`${documentTitle(invoice)} ${billName(invoice)}`, logo ?? MARK);
       const contact = { phone: current.phone ?? shop.phone, website: current.website, email: current.email };
-      drawFooter(doc, invoice, { signature, contact }, drawItems(doc, invoice.lines, drawHeader(doc, invoice, logo ?? WIDE_LOGO)));
+      drawFooter(doc, invoice, contact, drawItems(doc, invoice.lines, drawHeader(doc, invoice, logo ?? LOGO)));
       return toBuffer(doc);
     },
   };

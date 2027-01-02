@@ -1,4 +1,4 @@
-import { band, BOTTOM, COLOURS, LEFT, WIDTH, write } from './page.js';
+import { BOTTOM, COLOURS, LEFT, rule, setFont, WIDTH, write } from './page.js';
 
 export const CONTACT = 30;
 const ICON = 12;
@@ -12,17 +12,17 @@ const ICONS = {
 
 function drawIcon(doc, name, x, y) {
   doc.save().translate(x, y).scale(ICON / 24).lineWidth(2).lineCap('round').lineJoin('round');
-  for (const path of ICONS[name]) doc.path(path).stroke(COLOURS.white);
+  for (const path of ICONS[name]) doc.path(path).stroke(COLOURS.brand);
   doc.restore();
 }
 
-// One line at the bottom of the page: each icon with its number or address, with the same space around all of them.
+// Under a line at the bottom of the page: each icon with its number or address, with the same space around all of them.
 export function drawContact(doc, shop) {
   const items = Object.keys(ICONS).filter((name) => shop[name]).map((name) => [name, shop[name]]);
+  rule(doc, BOTTOM - CONTACT);
   if (items.length === 0) return;
-  const y = BOTTOM - CONTACT;
-  band(doc, y, CONTACT);
-  const widthOf = (text, size) => doc.font('bold').fontSize(size).widthOfString(text) + 1;
+  const y = BOTTOM - CONTACT + 2;
+  const widthOf = (text, size) => setFont(doc, 'normal', size, text).widthOfString(text) + 1;
   const roomFor = (size) => WIDTH - items.reduce((sum, [, value]) => sum + ICON + SPACE + widthOf(value, size), 0);
   // Long addresses are written smaller, so that all of them fit in the line.
   const size = [10, 9, 8, 7, 6].find((one) => roomFor(one) >= items.length * 12) ?? 5;
@@ -31,7 +31,7 @@ export function drawContact(doc, shop) {
   for (const [name, value] of items) {
     const width = widthOf(value, size);
     drawIcon(doc, name, x, y + (CONTACT - ICON) / 2);
-    write(doc, value, x + ICON + SPACE, y + CONTACT / 2 - size * 0.68, { width, size, font: 'bold', colour: COLOURS.white, lineBreak: false });
+    write(doc, value, x + ICON + SPACE, y + CONTACT / 2 - size * 0.6, { width, size, colour: COLOURS.brand, lineBreak: false });
     x += ICON + SPACE + width + gap;
   }
 }
